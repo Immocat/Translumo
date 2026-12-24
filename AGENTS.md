@@ -1,6 +1,6 @@
 # Working on the Windows learning tool
 
-Read [the Windows development handoff](docs/windows-language-learning.md) before changing the application. It contains the fork's roadmap, verified source entry points, and acceptance checks. The fork currently contains the upstream application and this planning handoff. Confirm the active phase with the maintainer before starting implementation or changing the machine.
+Read [the Windows development handoff](docs/windows-language-learning.md) for implementation history and the roadmap. Read [the AI tutor handoff](docs/ai-tutor-handoff.md) for the active milestone, local configuration, and verification. Confirm the active phase with the maintainer before starting implementation or changing the machine.
 
 - Work from the clone root on the development branch. Check `git status --short --branch` and recent commits before editing. Keep changes scoped to the active milestone and preserve upstream license and copyright notices.
 - Start at [Translumo.sln](Translumo.sln) for the baseline build. The current WPF prebuild target needs the solution directory and retrieves OCR assets. Record build, manual OCR, and provider verification separately, with any blockers.

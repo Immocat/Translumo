@@ -2,7 +2,17 @@
 
 This fork extends Translumo into a Windows learning tool for Japanese, French, and Spanish. A learner selects a screen rectangle and triggers one capture with a hotkey or button. The app reads the rectangle locally and shows the original text, a translation, grammar notes, and vocabulary in a translucent panel. Exercise mode can provide an answer and explain it. Automatic mode follows changes in the selected region after it finds stable target-language text worth explaining.
 
-The initial handoff is based on source commit `a5d90e8`. The stages below are planned work. The upstream build, application smoke test, and provider calls still need to be run. This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope.
+This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The current development milestone is the [manual AI tutor](ai-tutor-handoff.md).
+
+## Implementation history
+
+| Commit | Delivered | Verification |
+| --- | --- | --- |
+| `be610ac` | Enabled French and Spanish as Windows OCR sources, changed the defaults to Alt+S and Ctrl+Alt+Space, and added the translucent OCR preview. Documented Debug and Release build steps and recovery from the asset extraction loop. | Debug and Release built. The maintainer verified basic OCR. Windows exposed English, Simplified Chinese, French, Japanese, and Spanish after the Spanish capability was installed. |
+| `ba4a286` | Added Windows OCR language checkboxes. The Windows path decodes each capture once, runs one pass per selected installed language, and merges overlapping readings by screen position. Normal translation uses the chosen source language for each group of adjacent lines. | The maintainer verified the settings and mixed capture in Release. A synthetic capture benchmark measured about 43, 68, and 119 ms median for one, two, and five passes respectively, including the merge. |
+| `2632203` | Cached successful Windows OCR translations so a recurring frame can be shown again. Shared in-flight requests and allowed retry after an empty or failed result. Continuous capture publishes results for the current frame. | Mock-based checks passed for A → B → A, in-flight reuse, and retry. Release built and the maintainer reported that repeat behavior mostly worked. |
+
+Google translation remains available. A diagnostic probe returned HTTP 429 on the primary endpoint and HTTP 200 on the fallback during testing. Google latency changes were deferred.
 
 ## How the existing application handles a capture
 
@@ -35,13 +45,13 @@ Launch the resulting app, select Japanese Windows OCR and Chinese translation, a
 
 ## Stage 1 · One-shot LLM explanation
 
-Add an LLM adapter through the existing translator factory and return a complete response to the current chat window. Use one OpenAI-compatible client and provider profiles for MiniMax M Plan (primary), Zhipu GLM (backup), and DeepSeek (paid fallback). Keep the existing Google and DeepL translation choices available. Configure the endpoint, model, temperature, response size, and timeout per profile. Verify current model IDs, availability, and limits against provider documentation at implementation time. Keep profile secrets in an ignored local configuration file during the MVP and keep them out of logs and errors.
+Add a manual AI Tutor mode to the existing one-shot capture. Route the full merged capture to one OpenAI-compatible client and show the completed Markdown reply using the existing WPF chat window. Start with MiniMax M Plan. Zhipu GLM and DeepSeek profiles remain follow-up work. Keep normal translation available. The [AI tutor handoff](ai-tutor-handoff.md) describes configuration, the prompt, and the next agent's verification steps.
 
-Use the OpenAI-compatible `chat/completions` endpoint. If the initial adapter consumes SSE, collect its chunks for the current string-returning translator. Expose incremental updates in stage 3. Keep LLM concurrency at one and verify the manual path with Japanese examples plus offline, authentication, and timeout failures. Track elapsed time and usage where the provider exposes it. Test each configured profile once when access is available. Test French and Spanish end to end after stage 2 enables OCR.
+Use non-streaming `chat/completions` for the first milestone and add incremental UI updates in stage 3. Verify Japanese, French, Spanish, mixed text, and exercises, plus offline, authentication, and timeout failures. Track OCR and API elapsed time separately. Live MiniMax access is pending.
 
 ## Stage 2 · French and Spanish OCR
 
-Enable the existing French and Spanish descriptors as OCR sources. Review the [Windows OCR capability helper][ocr-helper], engine factory, language settings, and scoring path. Use `fr-FR` and `es-ES` for Windows OCR and add the Windows capabilities where absent. Map EasyOCR codes `fr` and `es` if EasyOCR support is enabled. Confirm that all three languages are selectable and that about ten representative samples per language reach the explanation flow.
+The Windows OCR portion shipped ahead of stage 1. French and Spanish use `fr-FR` and `es-ES`. Broader live tutor sample verification follows once the provider is configured. EasyOCR support for additional languages is deferred.
 
 ## Stage 3 · Streaming explanation panel
 
