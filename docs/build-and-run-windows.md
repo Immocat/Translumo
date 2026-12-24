@@ -58,13 +58,13 @@ dotnet build .\Translumo.sln -c $configuration
 
 ## Verify the OCR baseline
 
-Open settings from the tray and enable Windows OCR for Japanese. If the recognizer is unavailable, add Japanese with the OCR capability in Windows **Settings → Time & language → Language & region**. Select Japanese as the source language and Chinese as the translation target.
+Open settings with **Ctrl+Alt+G** (or the tray menu) and enable Windows OCR for Japanese. If the recognizer is unavailable, add Japanese with the OCR capability in Windows **Settings → Time & language → Language & region**. Select Japanese as the source language and Chinese as the translation target.
 
 Display an ordinary Japanese sentence in another window. Press **Ctrl+Alt+Space** and draw a rectangle around the sentence for a one-shot translation. The **OCR output** window shows the recognized lines before the translator returns. Drag the window by its header to move it. Show the translation chat with **Alt+T**.
 
 For continuous translation, set the capture region with **Alt+S** and press the **grave accent** key to toggle processing. Change the displayed sentence and check for an update. These are the [default hotkeys](../src/Translumo/HotKeys/HotKeysConfiguration.cs#L9). Use the bindings shown in settings if your keyboard layout or configuration differs.
 
-In **Settings → Languages**, check one or more **Windows OCR languages** and select a translation language separately. Each checked language with an installed Windows OCR capability gets one pass per capture. To test the merge, check Japanese and English, select a region containing both, and compare the lines in **OCR output** with the screen.
+In **Settings → Languages**, check one or more **Windows OCR languages** and select a translation language separately. Each checked language with an installed Windows OCR capability gets one pass per capture. To test the merge, check Japanese and English, select a region containing both, and compare the lines in **OCR output** with the screen. Windows OCR recognizers also read Latin text in every language pass, so the app drops lines that are not plausible for a selected language: Japanese, Chinese, Korean, and Russian require their script, while English, French, and Spanish are separated only when a line carries clues for another language. Isolated names or digits without clues may still pass, and the spaces Windows OCR inserts between Japanese and Chinese glyphs are removed.
 
 If the build succeeds but launching or translating fails, look for logs under `Logs` in the output folder. A successful build verifies compilation and asset setup. The hotkey check verifies capture, OCR, and the configured translator.
 

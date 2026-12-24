@@ -10,7 +10,7 @@ namespace Translumo.HotKeys
         {
             ChatVisibilityKey = new HotKeyInfo(Key.T, KeyModifier.Alt),
             SelectAreaKey = new HotKeyInfo(Key.S, KeyModifier.Alt),
-            SettingVisibilityKey = new HotKeyInfo(Key.G, KeyModifier.Alt),
+            SettingVisibilityKey = new HotKeyInfo(Key.G, KeyModifier.Ctrl | KeyModifier.Alt),
             TranslationStateKey = new HotKeyInfo(Key.OemTilde, KeyModifier.None),
             ShowSelectionAreaKey = new HotKeyInfo(Key.Y, KeyModifier.Alt),
             OnceTranslateKey = new HotKeyInfo(Key.Space, KeyModifier.Ctrl | KeyModifier.Alt),
@@ -27,25 +27,36 @@ namespace Translumo.HotKeys
 
         public bool LegacyDefaultsMigrated { get; set; }
 
+        public bool SettingsHotKeyMigrated { get; set; }
+
         internal void MigrateLegacyDefaults()
         {
-            if (LegacyDefaultsMigrated)
-            {
-                return;
-            }
-
             var defaults = Default;
-            if (SelectAreaKey?.Equals(new HotKeyInfo(Key.Q, KeyModifier.Alt)) == true)
+            if (!LegacyDefaultsMigrated)
             {
-                SelectAreaKey = defaults.SelectAreaKey;
+                if (SelectAreaKey?.Equals(new HotKeyInfo(Key.Q, KeyModifier.Alt)) == true)
+                {
+                    SelectAreaKey = defaults.SelectAreaKey;
+                }
+
+                if (OnceTranslateKey?.Equals(new HotKeyInfo(Key.F, KeyModifier.Shift)) == true)
+                {
+                    OnceTranslateKey = defaults.OnceTranslateKey;
+                }
+
+                LegacyDefaultsMigrated = true;
             }
 
-            if (OnceTranslateKey?.Equals(new HotKeyInfo(Key.F, KeyModifier.Shift)) == true)
+            // Alt+G is claimed by Chrome and other apps, so move the saved default to Ctrl+Alt+G once.
+            if (!SettingsHotKeyMigrated)
             {
-                OnceTranslateKey = defaults.OnceTranslateKey;
-            }
+                if (SettingVisibilityKey?.Equals(new HotKeyInfo(Key.G, KeyModifier.Alt)) == true)
+                {
+                    SettingVisibilityKey = defaults.SettingVisibilityKey;
+                }
 
-            LegacyDefaultsMigrated = true;
+                SettingsHotKeyMigrated = true;
+            }
         }
 
         public HotKeyInfo ChatVisibilityKey

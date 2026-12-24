@@ -60,7 +60,7 @@ Version 1.1.0 moves DeepL and Yandex onto their official APIs, so both now need 
 
 ![Preview](https://github.com/ramjke/Translumo/blob/7f4a73ffba0e5a0090ea0bfc3d72acb99832a0f4/docs/preview-EN.gif)
 
-1. Open the Settings (**Alt+G**)
+1. Open the Settings (**Ctrl+Alt+G**)
 2. Select languages: source language for OCR and translation language
 3. Select text recognition engines (see Usage Tips for recommended modes)
 4. Define the capture area: press **Alt+S** and select an area on the screen

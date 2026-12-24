@@ -44,7 +44,7 @@ namespace Translumo.Translation.AiTutor
                     },
                     stream = false,
                     reasoning_effort = "low",
-                    max_completion_tokens = 4000
+                    max_completion_tokens = 1500
                 });
 
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)

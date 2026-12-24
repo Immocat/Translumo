@@ -15,7 +15,7 @@ namespace Translumo.OCR.WindowsOCR
 {
     public sealed class WindowsOcrRecognizer
     {
-        private readonly (Languages Language, OcrEngine Engine)[] _recognizers;
+        private readonly (Languages Language, OcrEngine Engine, bool RemoveSpaces)[] _recognizers;
 
         public IReadOnlyList<Languages> AvailableLanguages { get; }
         public IReadOnlyList<Languages> MissingLanguages { get; }
@@ -23,7 +23,7 @@ namespace Translumo.OCR.WindowsOCR
         public WindowsOcrRecognizer(IEnumerable<LanguageDescriptor> languages)
         {
             var engines = languages.DistinctBy(language => language.Language).Select(language => (language.Language,
-                Engine: OcrEngine.TryCreateFromLanguage(new Language(language.Code)))).ToArray();
+                Engine: OcrEngine.TryCreateFromLanguage(new Language(language.Code)), language.UseSpaceRemover)).ToArray();
             _recognizers = engines.Where(recognizer => recognizer.Engine != null).ToArray();
             AvailableLanguages = _recognizers.Select(recognizer => recognizer.Language).ToArray();
             MissingLanguages = engines.Where(recognizer => recognizer.Engine == null)
@@ -43,13 +43,16 @@ namespace Translumo.OCR.WindowsOCR
             using var bitmap = decoder.GetSoftwareBitmapAsync().AsTask(cancellationToken).GetAwaiter().GetResult();
             var candidates = new List<WindowsOcrLine>();
 
-            foreach (var (language, engine) in _recognizers)
+            foreach (var (language, engine, removeSpaces) in _recognizers)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var result = engine.RecognizeAsync(bitmap).AsTask(cancellationToken).GetAwaiter().GetResult();
                 foreach (var line in result.Lines)
                 {
-                    if (line.Words.Count == 0 || string.IsNullOrWhiteSpace(line.Text))
+                    // Windows OCR separates CJK glyphs with spaces; the legacy recognizer stripped them too.
+                    var text = removeSpaces ? line.Text.Replace(" ", string.Empty) : line.Text;
+                    if (line.Words.Count == 0 || string.IsNullOrWhiteSpace(text) ||
+                        !WindowsOcrLanguageFilter.IsPlausible(language, text))
                     {
                         continue;
                     }
@@ -58,7 +61,7 @@ namespace Translumo.OCR.WindowsOCR
                     var bounds = RectangleF.FromLTRB((float)words.Min(word => word.Left),
                         (float)words.Min(word => word.Top), (float)words.Max(word => word.Right),
                         (float)words.Max(word => word.Bottom));
-                    candidates.Add(new WindowsOcrLine(language, line.Text, bounds));
+                    candidates.Add(new WindowsOcrLine(language, text, bounds));
                 }
             }
 

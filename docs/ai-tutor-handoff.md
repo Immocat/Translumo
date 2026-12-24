@@ -21,7 +21,19 @@ Set these environment variables in the PowerShell session used to launch Release
 | `TRANSLUMO_TUTOR_MODEL` | The model ID that the account is authorized to use. |
 | `TRANSLUMO_TUTOR_KEY_FILE` | Absolute path to a local UTF-8 file containing only the API key. Keep the file outside the Git checkout. |
 
-Check the account's current endpoint and model in the [MiniMax text-generation docs](https://platform.minimax.io/docs/guides/text-generation). The maintainer's local handoff records the chosen key-file location once available. Build and launch using the [Windows build guide](build-and-run-windows.md). Relaunch after changing environment variables.
+Check the account's current endpoint and model in the [MiniMax text-generation docs](https://platform.minimax.io/docs/guides/text-generation). Build and launch using the [Windows build guide](build-and-run-windows.md). Relaunch after changing environment variables. Open Settings with **Ctrl+Alt+G**.
+
+### Mainland China M Plan keys
+
+The global and mainland MiniMax hosts use separate keys. A mainland M Plan key returns HTTP 401 `invalid api key` on `https://api.minimax.io/v1`. Mainland accounts use the OpenAI-compatible base URL `https://api.minimax.cn/v1`; the older `https://api.minimaxi.com/v1` host accepts the same keys, so the client posts to `https://api.minimax.cn/v1/chat/completions`. See the [mainland model invocation docs](https://platform.minimax.cn/docs/guides/text-generation).
+
+The recommended tutor model is the third-party `DeepSeek-Flash` route (DeepSeek V4.1 Flash, checkpoint 1214). Use the exact model ID `DeepSeek-Flash`; `deepseek-flash-1214` is rejected with HTTP 400 `unknown model`. The client sends `reasoning_effort: "low"` (the provider default is `high`). Thinking stays enabled and its text arrives separately in `reasoning_content`, so `content` is clean Markdown. `MiniMax-M4` and `MiniMax-M3.1-Flash` are also available on the account.
+
+The Chat Completions API has no context-window parameter; context is fixed by the model and the request only carries the fixed system prompt plus one OCR capture (about 320 input tokens). The per-request size cap is `max_completion_tokens`, which counts thinking tokens and the answer together. It is set to 1500: on an exercise capture at low effort the request used 1011 tokens and ended with `stop`, while a cap of 1000 ended with `length` and triggered the response-limit error. Raise it to 2000 if longer captures report that error.
+
+### Windows OCR language filtering
+
+Windows OCR recognizers are not language detectors: the Japanese, French, and Spanish recognizers all transcribe English text. After recognition, the app keeps only lines that are plausible for the recognizer that produced them. Japanese requires kana or Han characters, Chinese requires Han, Korean requires Hangul, and Russian requires Cyrillic, so a Latin-only line from those recognizers is dropped. English, French, and Spanish share a script and are separated only when a line carries clues for another language and none for its own; lines without distinguishing clues, such as isolated names or digits, still pass. Japanese and Chinese lines also have the spaces that Windows OCR inserts between glyphs removed.
 
 ## Offline desktop smoke test
 
@@ -55,7 +67,7 @@ $output = (Resolve-Path '.\src\Translumo\bin\Release\net8.0-windows10.0.19041.0\
 Start-Process -FilePath (Join-Path $output 'Translumo.exe') -WorkingDirectory $output
 ```
 
-Enable Windows OCR and the tutor checkbox, then select a visible sentence with **Ctrl+Alt+Space**. Open chat with **Alt+T**. Confirm that the OCR preview and formatted Chinese stub reply appear, and that the stub receives one request with two messages. Repeat the capture and check that the answer is displayed again without a new stub request. To check failure handling, change the stub's return value to `Results.StatusCode(401)` or `Results.StatusCode(429)` and restart it. Use a different capture to avoid reusing the successful cached response. For the empty-response case, return an empty `content` string. Stop the stub with **Ctrl+C** when done.
+Open Settings with **Ctrl+Alt+G**, enable Windows OCR and the tutor checkbox, then select a visible sentence with **Ctrl+Alt+Space**. Open chat with **Alt+T**. Confirm that the OCR preview and formatted Chinese stub reply appear, and that the stub receives one request with two messages. Repeat the capture and check that the answer is displayed again without a new stub request. To check failure handling, change the stub's return value to `Results.StatusCode(401)` or `Results.StatusCode(429)` and restart it. Use a different capture to avoid reusing the successful cached response. For the empty-response case, return an empty `content` string. Stop the stub with **Ctrl+C** when done.
 
 ## Live provider verification
 
