@@ -65,6 +65,10 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <CheckBox
+                    Margin="0,8,0,0"
+                    Content="{DynamicResource Str.LangSettings.AiTutorForOneShot}"
+                    IsChecked="{Binding UseAiTutorForOneShot, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">
                 <StackPanel.Style>

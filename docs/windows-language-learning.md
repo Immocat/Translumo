@@ -17,14 +17,14 @@ Google translation remains available. A diagnostic probe returned HTTP 429 on th
 ## How the existing application handles a capture
 
 ```text
-Hotkey or UI → region capture → OCR and validity scoring → translator → chat or overlay
+Hotkey or UI → region capture → OCR → ordinary translation or manual AI tutor → chat
 ```
 
-1. [Hotkey events][hotkeys] include a one-shot action and a continuous toggle. [ChatWindowViewModel][chat-view-model] handles those events, and [ChatWindowModel][chat-model] forwards them to [ProcessOnce and StartProcessing][processing]. The [tray control][tray] opens the app's settings and chat.
-2. [ScreenCapturerFactory][capture] can fall back between BitBlt and DX11. The [one-shot worker][once] prefers BitBlt, captures the supplied rectangle, waits for enabled OCR engines, and asks the translator to handle the best result. The underlying translation task can continue after the worker's ten-second wait expires.
-3. [OcrEnginesFactory][ocr-factory] constructs enabled OCR engines. [WindowsOCREngine][windows-ocr] uses the configured locale to create a Windows recognizer. [TextDetectionProvider][detect] passes detected lines to the validity predictor. [LanguageDescriptorFactory][languages] already defines French and Spanish locales and marks both as translation-only. The language enum already contains both entries. Verify OCR availability and predictor behavior for those locales when enabling them.
-4. The [continuous loop][loop] checks OCR validity and text caching, chooses a result, and queues up to four translation tasks. [TextResultCacheService][cache] manages rolling OCR and translated-output deduplication. The future explanation cache also needs the source language, output mode, provider/model, and prompt settings so changes in those inputs produce the correct result.
-5. [TranslatorFactory][translators] builds the provider behind [ITranslator][translator-interface], which returns a completed string without a cancellation token. The [result path][result] publishes translation and original-plus-translation events and invokes TTS. The [UI mediator][mediator] exposes those events to the desktop app. Use that path for the initial one-shot result. Streaming will need an explicit request lifetime and incremental UI events.
+1. [Hotkey events][hotkeys] include a one-shot action and a continuous toggle. [ChatWindowViewModel][chat-view-model] handles those events, and [ChatWindowModel][chat-model] forwards them to [StartProcessing][start] and [ProcessOnce][processing]. The [tray control][tray] opens the app's settings and chat.
+2. [ScreenCapturerFactory][capture] can fall back between BitBlt and DX11. One-shot capture prefers BitBlt and uses the supplied rectangle. The [ordinary one-shot worker][once] applies the selected translator. The tutor route uses the same capture helper and sends one merged result through its own client.
+3. [OcrEnginesFactory][ocr-factory] constructs enabled OCR engines. The [Windows recognizer][windows-ocr] decodes the capture once, runs one pass per selected installed language, and merges overlapping results. [LanguageDescriptorFactory][languages] defines the locales, including French and Spanish. The legacy [detection path][detect] uses a validity predictor.
+4. The [continuous loop][loop] displays the merged Windows OCR text and reuses successful translations through the [Windows translation cache][windows-cache]. The legacy [text cache][cache] handles OCR validity and deduplication for the older processing path.
+5. [TranslatorFactory][translators] builds the provider behind [ITranslator][translator-interface]. The [result path][result] publishes translation and original-plus-translation events and invokes TTS. The [UI mediator][mediator] exposes events to the desktop app, including Markdown tutor entries.
 6. [ChatWindowView][chat-view] already has a translucent, borderless WPF window with a `RichTextBox`. Its [code-behind][chat-code] handles topmost behavior. [App.xaml.cs][di] registers services and [ConfigurationStorage][config] handles settings loading and saving.
 
 ## Explanation contract
@@ -80,25 +80,27 @@ Record the completed stage, build and smoke-test results, and open decisions in 
 [hotkeys]: ../src/Translumo/HotKeys/HotKeysServiceManager.cs#L13
 [chat-view-model]: ../src/Translumo/MVVM/ViewModels/ChatWindowViewModel.cs#L83
 [chat-model]: ../src/Translumo/MVVM/Models/ChatWindowModel.cs#L55
-[processing]: ../src/Translumo.Processing/TranslationProcessingService.cs#L84
+[start]: ../src/Translumo.Processing/TranslationProcessingService.cs#L95
+[processing]: ../src/Translumo.Processing/TranslationProcessingService.cs#L114
 [tray]: ../src/Translumo/UserControls/TrayControl.xaml.cs#L10
 [capture]: ../src/Translumo/Services/ScreenCapturerFactory.cs#L19
-[once]: ../src/Translumo.Processing/TranslationProcessingService.cs#L308
+[once]: ../src/Translumo.Processing/TranslationProcessingService.cs#L374
 [ocr-factory]: ../src/Translumo.OCR/OcrEnginesFactory.cs#L29
-[windows-ocr]: ../src/Translumo.OCR/WindowsOCR/WindowsOCREngine.cs#L29
+[windows-ocr]: ../src/Translumo.OCR/WindowsOCR/WindowsOcrRecognizer.cs#L33
 [detect]: ../src/Translumo.Processing/TextProcessing/TextDetectionProvider.cs#L40
 [languages]: ../src/Translumo.Infrastructure/Language/LanguageDescriptorFactory.cs#L40
-[loop]: ../src/Translumo.Processing/TranslationProcessingService.cs#L122
+[loop]: ../src/Translumo.Processing/TranslationProcessingService.cs#L143
+[windows-cache]: ../src/Translumo.Processing/TextProcessing/WindowsOcrTranslationCache.cs#L20
 [cache]: ../src/Translumo.Processing/TextProcessing/TextResultCacheService.cs#L42
 [translators]: ../src/Translumo.Translation/TranslatorFactory.cs#L11
 [translator-interface]: ../src/Translumo.Translation/ITranslator.cs#L5
-[result]: ../src/Translumo.Processing/TranslationProcessingService.cs#L360
+[result]: ../src/Translumo.Processing/TranslationProcessingService.cs#L626
 [mediator]: ../src/Translumo/Services/ChatUITextMediator.cs#L8
 [chat-view]: ../src/Translumo/MVVM/Views/ChatWindowView.xaml#L17
-[chat-code]: ../src/Translumo/MVVM/Views/ChatWindowView.xaml.cs#L75
+[chat-code]: ../src/Translumo/MVVM/Views/ChatWindowView.xaml.cs#L82
 [di]: ../src/Translumo/App.xaml.cs#L157
 [config]: ../src/Translumo/Configuration/ConfigurationStorage.cs#L46
 [wpf]: ../src/Translumo/Translumo.csproj#L9
-[prebuild]: ../src/Translumo/Translumo.csproj#L151
+[prebuild]: ../src/Translumo/Translumo.csproj#L152
 [assets]: ../binaries_extract.bat#L4
 [ocr-helper]: ../src/Translumo.OCR/WindowsOCR/WindowsOCRHelper.cs#L28

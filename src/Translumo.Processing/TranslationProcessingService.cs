@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
@@ -8,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using Translumo.Infrastructure;
+using Translumo.Infrastructure.Collections;
 using Translumo.OCR;
 using Translumo.OCR.Configuration;
 using Translumo.OCR.WindowsOCR;
@@ -17,6 +19,7 @@ using Translumo.Processing.Exceptions;
 using Translumo.Processing.Interfaces;
 using Translumo.Processing.TextProcessing;
 using Translumo.Translation;
+using Translumo.Translation.AiTutor;
 using Translumo.Translation.Configuration;
 using Translumo.Translation.Exceptions;
 using Translumo.TTS;
@@ -38,8 +41,13 @@ namespace Translumo.Processing
         private readonly TextDetectionProvider _textProvider;
         private readonly TextResultCacheService _textResultCacheService;
         private readonly ILogger _logger;
+        private readonly AiTutorClient _tutorClient;
         private readonly object _obj = new object();
         private readonly object _ttsLock = new object();
+        private readonly object _tutorLock = new object();
+        private readonly LimitedDictionary<(Uri Endpoint, string Model, string PromptVersion, string Capture), string>
+            _tutorCache = new(20, null);
+        private CancellationTokenSource _tutorRequest;
 
         private ITTSEngine _ttsEngine;
         private volatile IOCREngine[] _engines;
@@ -60,9 +68,11 @@ namespace Translumo.Processing
         public TranslationProcessingService(ICapturerFactory capturerFactory, IChatTextMediator chatTextMediator, OcrEnginesFactory ocrEnginesFactory,
             TranslatorFactory translationFactory, TtsFactory ttsFactory, TtsConfiguration ttsConfiguration,
             TextDetectionProvider textProvider, TranslationConfiguration translationConfiguration, OcrGeneralConfiguration ocrConfiguration, 
-            TextResultCacheService textResultCacheService, TextProcessingConfiguration textConfiguration, ILogger<TranslationProcessingService> logger)
+            TextResultCacheService textResultCacheService, TextProcessingConfiguration textConfiguration,
+            AiTutorClient tutorClient, ILogger<TranslationProcessingService> logger)
         {
             _logger = logger;
+            _tutorClient = tutorClient;
             _chatTextMediator = chatTextMediator;
             _capturerFactory = capturerFactory;
             _translationConfiguration = translationConfiguration;
@@ -103,8 +113,20 @@ namespace Translumo.Processing
 
         public void ProcessOnce(RectangleF captureArea)
         {
+            CancelTutorRequest();
             if (!CanProcess())
             {
+                return;
+            }
+
+            if (_translationConfiguration.UseAiTutorForOneShot && _windowsOcr != null)
+            {
+                lock (_tutorLock)
+                {
+                    _tutorRequest?.Cancel();
+                    var request = _tutorRequest = new CancellationTokenSource();
+                    _ = Task.Run(() => ExplainOnceAsync(captureArea, request));
+                }
                 return;
             }
 
@@ -353,23 +375,12 @@ namespace Translumo.Processing
         {
             const int TRANSLATION_TIMEOUT_MS = 10000;
 
-            if (_onceTimeCapturer == null)
-            {
-                _onceTimeCapturer = _capturerFactory.CreateCapturer(true);
-                if (_onceTimeCapturer == null)
-                {
-                    _chatTextMediator.SendText("Failed to initialize capturer. Please check logs for details", false);
-
-                    return;
-                }
-            }
-
             try
             {
                 Task translationTask;
                 lock (_obj)
                 {
-                    byte[] screenshot = _onceTimeCapturer.CaptureScreen(captureArea);
+                    byte[] screenshot = CaptureOnce(captureArea);
                     var windowsOcr = _windowsOcr;
                     if (windowsOcr != null)
                     {
@@ -410,6 +421,136 @@ namespace Translumo.Processing
             {
                 _chatTextMediator.SendText($"Processing failed: {ex.Message}", false);
                 _logger.LogError(ex, $"Processing iteration failed due to unknown error");
+            }
+        }
+
+        private byte[] CaptureOnce(RectangleF captureArea)
+        {
+            _onceTimeCapturer ??= _capturerFactory.CreateCapturer(true);
+            if (_onceTimeCapturer == null)
+            {
+                throw new CaptureException("Failed to initialize the one-shot screen capturer.");
+            }
+
+            return _onceTimeCapturer.CaptureScreen(captureArea);
+        }
+
+        private async Task ExplainOnceAsync(RectangleF captureArea, CancellationTokenSource request)
+        {
+            var token = request.Token;
+            try
+            {
+                WindowsOcrLine[] lines;
+                var timer = Stopwatch.StartNew();
+                lock (_obj)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var windowsOcr = _windowsOcr;
+                    if (windowsOcr == null)
+                    {
+                        return;
+                    }
+                    lines = windowsOcr.Recognizer.Recognize(CaptureOnce(captureArea), token);
+                    lock (_tutorLock)
+                    {
+                        if (!IsCurrentTutorRequest(request))
+                        {
+                            return;
+                        }
+                        ShowWindowsOcrText(lines);
+                    }
+                }
+
+                var ocrMs = timer.ElapsedMilliseconds;
+                if (lines.Length == 0)
+                {
+                    PublishTutorMessage(request, "AI Tutor found no text in the selected area.", TextTypes.Info);
+                    return;
+                }
+
+                if (lines.Sum(line => (long)line.Text.Length) > 16000)
+                {
+                    throw new AiTutorException("The capture is too large for AI Tutor. Select a smaller region.");
+                }
+
+                var profile = AiTutorProfile.Load();
+                var capture = AiTutorPrompt.CreateCaptureMessage(lines.Select(line => (line.Language, line.Text)));
+                var key = (profile.Endpoint, profile.Model, AiTutorPrompt.Version, capture);
+                lock (_tutorLock)
+                {
+                    if (!IsCurrentTutorRequest(request))
+                    {
+                        return;
+                    }
+                    if (_tutorCache.TryGetValue(key, out var cached))
+                    {
+                        _chatTextMediator.SendText(cached, TextTypes.TutorMarkdown);
+                        return;
+                    }
+                    _chatTextMediator.SendText("AI Tutor is preparing an explanation…", TextTypes.Info);
+                }
+
+                timer.Restart();
+                var answer = await _tutorClient.ExplainAsync(profile, capture, token).ConfigureAwait(false);
+                _logger.LogInformation("AI Tutor capture and OCR took {OcrMs} ms. API took {ApiMs} ms.",
+                    ocrMs, timer.ElapsedMilliseconds);
+                lock (_tutorLock)
+                {
+                    if (IsCurrentTutorRequest(request))
+                    {
+                        _tutorCache[key] = answer;
+                        _chatTextMediator.SendText(answer, TextTypes.TutorMarkdown);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // A newer capture or a settings change superseded this request.
+            }
+            catch (AiTutorException ex)
+            {
+                _logger.LogWarning("AI Tutor request failed: {Reason}", ex.Message);
+                PublishTutorMessage(request, ex.Message, TextTypes.Error);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("AI Tutor capture failed: {ExceptionType}", ex.GetType().Name);
+                PublishTutorMessage(request, "AI Tutor could not process the capture. Try again.", TextTypes.Error);
+            }
+            finally
+            {
+                lock (_tutorLock)
+                {
+                    if (ReferenceEquals(_tutorRequest, request))
+                    {
+                        _tutorRequest = null;
+                    }
+                    request.Dispose();
+                }
+            }
+        }
+
+        private bool IsCurrentTutorRequest(CancellationTokenSource request)
+        {
+            return ReferenceEquals(_tutorRequest, request) && !request.IsCancellationRequested;
+        }
+
+        private void PublishTutorMessage(CancellationTokenSource request, string message, TextTypes type)
+        {
+            lock (_tutorLock)
+            {
+                if (IsCurrentTutorRequest(request))
+                {
+                    _chatTextMediator.SendText(message, type);
+                }
+            }
+        }
+
+        private void CancelTutorRequest()
+        {
+            lock (_tutorLock)
+            {
+                _tutorRequest?.Cancel();
             }
         }
 
@@ -555,6 +696,15 @@ namespace Translumo.Processing
 
         private void TranslationConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(TranslationConfiguration.UseAiTutorForOneShot))
+            {
+                CancelTutorRequest();
+                return;
+            }
+            if (e.PropertyName == nameof(TranslationConfiguration.OcrSourceLanguages))
+            {
+                CancelTutorRequest();
+            }
             ConfigureOcr();
         }
 
@@ -574,6 +724,7 @@ namespace Translumo.Processing
 
         private void OcrGeneralConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            CancelTutorRequest();
             ConfigureOcr();
         }
 
@@ -625,6 +776,7 @@ namespace Translumo.Processing
 
         public void Dispose()
         {
+            CancelTutorRequest();
             lock (_ttsLock)
             {
                 _ttsEngine.Dispose();

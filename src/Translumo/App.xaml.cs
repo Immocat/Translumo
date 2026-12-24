@@ -30,6 +30,7 @@ using Translumo.Processing.Interfaces;
 using Translumo.Processing.TextProcessing;
 using Translumo.Services;
 using Translumo.Translation;
+using Translumo.Translation.AiTutor;
 using Translumo.Translation.Configuration;
 using Translumo.TTS;
 using Translumo.Update;
@@ -191,6 +192,7 @@ namespace Translumo
             services.AddTransient<IProcessingService, TranslationProcessingService>();
             services.AddTransient<OcrEnginesFactory>();
             services.AddTransient<TranslatorFactory>();
+            services.AddSingleton<AiTutorClient>();
             services.AddTransient<TextResultCacheService>();
             services.AddTransient<IPredictor<InputTextPrediction, OutputTextPrediction>, MlPredictor<InputTextPrediction, OutputTextPrediction>>();
             services.AddTransient<IEncryptionService, AesEncryptionService>();

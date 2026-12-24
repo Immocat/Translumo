@@ -6,6 +6,8 @@
 
         Info = 2,
 
-        Error = 3
+        Error = 3,
+
+        TutorMarkdown = 4
     }
 }

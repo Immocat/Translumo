@@ -35,6 +35,15 @@ namespace Translumo.MVVM.ViewModels
         public IList<DisplayLanguage> AvailableLanguages { get; set; }
         public IReadOnlyList<OcrLanguageOption> OcrLanguageOptions { get; }
         public bool UseWindowsOcr => _ocrConfiguration.GetConfiguration<WindowsOCRConfiguration>()?.Enabled == true;
+        public bool UseAiTutorForOneShot
+        {
+            get => Model.UseAiTutorForOneShot;
+            set
+            {
+                Model.UseAiTutorForOneShot = value;
+                OnPropertyChanged();
+            }
+        }
         public IList<DisplayLanguage> AvailableTranslationLanguages { get; set; }
 
         public TranslationConfiguration Model { get; set; }

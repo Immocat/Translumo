@@ -54,10 +54,18 @@ namespace Translumo.MVVM.Views
 
             rtbChat.CaretPosition = rtbChat.CaretPosition.DocumentEnd;
 
-            var paragraph = new Paragraph { LineHeight = fontTextBlockInstance.LineHeight, TextAlignment = fontTextBlockInstance.TextAlignment};
-            var run = GetRunInstance(textType).Clone(text);
-            paragraph.Inlines.Add(run);
-            rtbChat.Document.Blocks.Add(paragraph);
+            if (textType == TextTypes.TutorMarkdown)
+            {
+                rtbChat.Document.Blocks.Add(MarkdownChatRenderer.Render(text, fontRunInstance,
+                    fontTextBlockInstance.LineHeight, fontTextBlockInstance.TextAlignment));
+            }
+            else
+            {
+                var paragraph = new Paragraph { LineHeight = fontTextBlockInstance.LineHeight, TextAlignment = fontTextBlockInstance.TextAlignment};
+                var run = GetRunInstance(textType).Clone(text);
+                paragraph.Inlines.Add(run);
+                rtbChat.Document.Blocks.Add(paragraph);
+            }
 
             rtbChat.ScrollToEnd();
         }
