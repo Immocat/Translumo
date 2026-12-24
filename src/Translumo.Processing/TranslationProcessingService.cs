@@ -460,6 +460,12 @@ namespace Translumo.Processing
                             return;
                         }
                         ShowWindowsOcrText(lines);
+                        if (lines.Length > 0)
+                        {
+                            _chatTextMediator.SendText(
+                                AiTutorPrompt.CreateSourceMarkdown(lines.Select(line => line.Text)),
+                                TextTypes.TutorMarkdown);
+                        }
                     }
                 }
 
@@ -490,7 +496,6 @@ namespace Translumo.Processing
                         _chatTextMediator.SendText(cached, TextTypes.TutorMarkdown);
                         return;
                     }
-                    _chatTextMediator.SendText("AI Tutor is preparing an explanation…", TextTypes.Info);
                 }
 
                 var captureChars = (int)lines.Sum(line => (long)line.Text.Length);

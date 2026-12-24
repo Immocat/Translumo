@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using Translumo.Infrastructure.Language;
 
@@ -40,6 +42,65 @@ namespace Translumo.Translation.AiTutor
                 selectedLanguages = selectedLanguages.Select(language => language.ToString()),
                 lines = lines.Select(line => new { sourceLanguage = line.Language.ToString(), text = line.Text })
             });
+        }
+
+        private static readonly char[] MarkdownEscapedCharacters = ['\\', '`', '*', '_', '{', '}', '[', ']', '<', '>', '#', '|', '~'];
+
+        /// <summary>
+        /// Builds the 原文 entry shown in the chat panel as soon as OCR finishes. The model reply is appended after it.
+        /// OCR text is rendered literally: Markdown punctuation and leading list markers are escaped, and lines use hard breaks.
+        /// </summary>
+        public static string CreateSourceMarkdown(IEnumerable<string> lines)
+        {
+            var formatted = string.Join("  \n", lines.Select(EscapeMarkdownLine));
+            return "## 原文\n\n" + formatted;
+        }
+
+        private static string EscapeMarkdownLine(string line)
+        {
+            var builder = new StringBuilder(line.Length + 8);
+            var index = 0;
+            while (index < line.Length && char.IsWhiteSpace(line[index]))
+            {
+                builder.Append(line[index]);
+                index++;
+            }
+
+            if (index < line.Length)
+            {
+                var first = line[index];
+                if (first is '-' or '+')
+                {
+                    builder.Append('\\').Append(first);
+                    index++;
+                }
+                else if (char.IsDigit(first))
+                {
+                    var numberEnd = index;
+                    while (numberEnd < line.Length && char.IsDigit(line[numberEnd]))
+                    {
+                        numberEnd++;
+                    }
+
+                    if (numberEnd < line.Length && line[numberEnd] is '.' or ')')
+                    {
+                        builder.Append(line, index, numberEnd - index).Append('\\').Append(line[numberEnd]);
+                        index = numberEnd + 1;
+                    }
+                }
+            }
+
+            for (; index < line.Length; index++)
+            {
+                var character = line[index];
+                if (Array.IndexOf(MarkdownEscapedCharacters, character) >= 0)
+                {
+                    builder.Append('\\');
+                }
+                builder.Append(character);
+            }
+
+            return builder.ToString();
         }
     }
 }

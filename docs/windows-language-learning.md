@@ -31,7 +31,7 @@ Hotkey or UI → region capture → OCR → ordinary translation or manual AI tu
 
 Use the selected OCR source language as context for the model. Preserve the source text, and default to Chinese for the translation, grammar notes, vocabulary definitions, and exercise reasoning. Add short English glosses or comparisons when they explain a distinction more clearly.
 
-The default `explain` mode returns concise Markdown sections for 中文翻译, 语法与用法, and 关键词; the OCR preview already shows the source, so the reply does not repeat 原文. Include readings or pronunciation and part of speech where useful. Use `translate` for the original and translation and `answer` for exercise answers and reasoning. Include 答案与解析 when an exercise calls for it. The Markdown panel needs headings, emphasis, lists, code, and quotes. Formula rendering and a web view are outside the planned UI scope.
+The chat panel shows the recognized text under 原文 as soon as OCR finishes, before the reply arrives; the default `explain` mode then appends concise Markdown sections for 中文翻译, 语法与用法, and 关键词, so the reply does not repeat 原文. Include readings or pronunciation and part of speech where useful. Use `translate` for the original and translation and `answer` for exercise answers and reasoning. Include 答案与解析 when an exercise calls for it. The Markdown panel needs headings, emphasis, lists, code, and quotes. Formula rendering and a web view are outside the planned UI scope.
 
 Start with locally recognized text. A future vision mode could help with vertical text, tables, and complex layouts. Treat OCR content as data in prompts. If automatic mode later includes preceding text for context, limit it to one or two accepted sentences.
 
