@@ -2,7 +2,7 @@
 
 This fork extends Translumo into a Windows learning tool for Japanese, French, and Spanish. A learner selects a screen rectangle and triggers one capture with a hotkey or button. The app reads the rectangle locally and shows the original text, a translation, grammar notes, and vocabulary in a translucent panel. Exercise mode can provide an answer and explain it. Automatic mode follows changes in the selected region after it finds stable target-language text worth explaining.
 
-This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The current development milestone is the [manual AI tutor](ai-tutor-handoff.md).
+This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The current development milestone is the [manual AI tutor](ai-tutor-handoff.md), which has offline and live provider coverage; streaming follows in stage 3.
 
 ## Implementation history
 
@@ -11,6 +11,11 @@ This plan covers the Windows desktop app. Synchronization, browser extensions, a
 | `be610ac` | Enabled French and Spanish as Windows OCR sources, changed the defaults to Alt+S and Ctrl+Alt+Space, and added the translucent OCR preview. Documented Debug and Release build steps and recovery from the asset extraction loop. | Debug and Release built. The maintainer verified basic OCR. Windows exposed English, Simplified Chinese, French, Japanese, and Spanish after the Spanish capability was installed. |
 | `ba4a286` | Added Windows OCR language checkboxes. The Windows path decodes each capture once, runs one pass per selected installed language, and merges overlapping readings by screen position. Normal translation uses the chosen source language for each group of adjacent lines. | The maintainer verified the settings and mixed capture in Release. A synthetic capture benchmark measured about 43, 68, and 119 ms median for one, two, and five passes respectively, including the merge. |
 | `2632203` | Cached successful Windows OCR translations so a recurring frame can be shown again. Shared in-flight requests and allowed retry after an empty or failed result. Continuous capture publishes results for the current frame. | Mock-based checks passed for A → B → A, in-flight reuse, and retry. Release built and the maintainer reported that repeat behavior mostly worked. |
+| `7406e34` | Connected the manual AI tutor: non-streaming OpenAI-compatible client, versioned prompt, in-memory reply cache, cancellation by a newer capture, WPF Markdown renderer, and the offline verification handoff. | Loopback harness passed request format, source-language hints, cache reuse, cancellation, missing credentials, 401/429, empty reply, timeout, and Markdown rendering. Live provider and interactive desktop checks were pending. |
+| `1e8f3b0` | Moved the Settings hotkey from Alt+G to Ctrl+Alt+G and migrated a saved Alt+G binding once. Dropped Windows OCR lines that are implausible for the recognizer that produced them, removed CJK glyph spacing, and set the tutor request to `reasoning_effort: "low"` with `max_completion_tokens: 1500`. Documented the mainland MiniMax endpoint. | Release built. Ctrl+Alt+G opened Settings, the Hotkeys tab showed Ctrl+Alt+G, and the chat help text used it. A recognizer harness passed 12 cases over English, Japanese, French, Spanish, and mixed images. A mainland M Plan key reached `api.minimax.cn/v1` with `DeepSeek-Flash`; the global host returned 401. |
+| `4ff274d` | Made tutor replies concise, added `selectedLanguages` to the capture message, and switched the client to `thinking: {"type": "disabled"}` for DeepSeek-Flash. | Release built. On three live captures, replies took 1.7–3.0 s against 2.9–4.7 s with `low` effort and kept the sections and the exercise answer. |
+| `ed1b9cd` | Removed the 原文 section from the tutor prompt, bumped the prompt version to 3, and added `AiTutorTokenBudget`, which sizes `max_completion_tokens` per capture as `clamp(600 + 1.0 × characters, 800, 6000)`. | Release built. Live DeepSeek-Flash replies for captures from 24 to 1422 characters used 161–762 tokens and ended with `stop` under the computed budgets. |
+| `9ac4c93` | Appended the recognized text to the chat panel immediately as a `## 原文` Markdown entry and appended the model reply after it, with no placeholder line. OCR lines are Markdown-escaped with hard line breaks. | Release built. Generated Markdown checked for escaping and line breaks. Interactive desktop pass of the new panel flow is pending. |
 
 Google translation remains available. A diagnostic probe returned HTTP 429 on the primary endpoint and HTTP 200 on the fallback during testing. Google latency changes were deferred.
 
@@ -22,10 +27,11 @@ Hotkey or UI → region capture → OCR → ordinary translation or manual AI tu
 
 1. [Hotkey events][hotkeys] include a one-shot action and a continuous toggle. [ChatWindowViewModel][chat-view-model] handles those events, and [ChatWindowModel][chat-model] forwards them to [StartProcessing][start] and [ProcessOnce][processing]. The [tray control][tray] opens the app's settings and chat.
 2. [ScreenCapturerFactory][capture] can fall back between BitBlt and DX11. One-shot capture prefers BitBlt and uses the supplied rectangle. The [ordinary one-shot worker][once] applies the selected translator. The tutor route uses the same capture helper and sends one merged result through its own client.
-3. [OcrEnginesFactory][ocr-factory] constructs enabled OCR engines. The [Windows recognizer][windows-ocr] decodes the capture once, runs one pass per selected installed language, and merges overlapping results. [LanguageDescriptorFactory][languages] defines the locales, including French and Spanish. The legacy [detection path][detect] uses a validity predictor.
+3. [OcrEnginesFactory][ocr-factory] constructs enabled OCR engines. The [Windows recognizer][windows-ocr] decodes the capture once, runs one pass per selected installed language, filters out lines that are implausible for the recognizer's language, removes spaces between Japanese or Chinese glyphs, and merges overlapping results. [LanguageDescriptorFactory][languages] defines the locales, including French and Spanish. The legacy [detection path][detect] uses a validity predictor.
 4. The [continuous loop][loop] displays the merged Windows OCR text and reuses successful translations through the [Windows translation cache][windows-cache]. The legacy [text cache][cache] handles OCR validity and deduplication for the older processing path.
-5. [TranslatorFactory][translators] builds the provider behind [ITranslator][translator-interface]. The [result path][result] publishes translation and original-plus-translation events and invokes TTS. The [UI mediator][mediator] exposes events to the desktop app, including Markdown tutor entries.
+5. [TranslatorFactory][translators] builds the provider behind [ITranslator][translator-interface]. The [result path][result] publishes translation and original-plus-translation events and invokes TTS. The [UI mediator][mediator] exposes events to the desktop app, including the `## 原文` entry and Markdown tutor replies.
 6. [ChatWindowView][chat-view] already has a translucent, borderless WPF window with a `RichTextBox`. Its [code-behind][chat-code] handles topmost behavior. [App.xaml.cs][di] registers services and [ConfigurationStorage][config] handles settings loading and saving.
+7. The manual tutor path is [ExplainOnceAsync][explain-once] in [TranslationProcessingService][tutor-service]. [AiTutorPrompt][prompt] builds the system message and the capture JSON with `selectedLanguages`, and formats the 原文 entry; [AiTutorTokenBudget][budget] sizes `max_completion_tokens`; [AiTutorClient][tutor-client] sends the request with a 30-second timeout. [WindowsOcrLanguageFilter][ocr-filter] holds the script rules and Latin clue patterns shared with the merger.
 
 ## Explanation contract
 
@@ -45,13 +51,13 @@ Launch the resulting app, select Japanese Windows OCR and Chinese translation, a
 
 ## Stage 1 · One-shot LLM explanation
 
-Add a manual AI Tutor mode to the existing one-shot capture. Route the full merged capture to one OpenAI-compatible client and show the completed Markdown reply using the existing WPF chat window. Start with MiniMax M Plan. Zhipu GLM and DeepSeek profiles remain follow-up work. Keep normal translation available. The [AI tutor handoff](ai-tutor-handoff.md) describes configuration, the prompt, and the next agent's verification steps.
+Add a manual AI Tutor mode to the existing one-shot capture. Route the full merged capture to one OpenAI-compatible client and show the completed Markdown reply using the existing WPF chat window. MiniMax M Plan is wired: mainland keys use `https://api.minimax.cn/v1`, the model is the third-party `DeepSeek-Flash`, and thinking is disabled for latency. Zhipu GLM and direct DeepSeek profiles remain follow-up work. Keep normal translation available. The [AI tutor handoff](ai-tutor-handoff.md) describes configuration, the prompt, measured timings, and remaining checks.
 
-Use non-streaming `chat/completions` for the first milestone and add incremental UI updates in stage 3. Verify Japanese, French, Spanish, mixed text, and exercises, plus offline, authentication, and timeout failures. Track OCR and API elapsed time separately. Live MiniMax access is pending.
+The first milestone uses non-streaming `chat/completions`; incremental updates follow in stage 3. The loopback harness passed request format, cache reuse, cancellation, missing credentials, 401/429, empty reply, timeout, and Markdown rendering. Live DeepSeek-Flash probes passed Japanese, French, mixed Japanese/French, and an exercise with concise replies, `selectedLanguages`, and per-capture token budgets from 24 to 1422 OCR characters. The chat panel shows the OCR text under 原文 as soon as recognition finishes and appends the model sections after it. Remaining interactive desktop checks are listed in the handoff.
 
 ## Stage 2 · French and Spanish OCR
 
-The Windows OCR portion shipped ahead of stage 1. French and Spanish use `fr-FR` and `es-ES`. Broader live tutor sample verification follows once the provider is configured. EasyOCR support for additional languages is deferred.
+The Windows OCR portion shipped ahead of stage 1. French and Spanish use `fr-FR` and `es-ES`. Live tutor probes passed for Japanese, French, and a mixed Japanese/French capture; Spanish uses the same recognizer path and remains to be checked in the desktop flow. EasyOCR support for additional languages is deferred.
 
 ## Stage 3 · Streaming explanation panel
 
@@ -104,3 +110,8 @@ Record the completed stage, build and smoke-test results, and open decisions in 
 [prebuild]: ../src/Translumo/Translumo.csproj#L152
 [assets]: ../binaries_extract.bat#L4
 [ocr-helper]: ../src/Translumo.OCR/WindowsOCR/WindowsOCRHelper.cs#L28
+[ocr-filter]: ../src/Translumo.OCR/WindowsOCR/WindowsOcrLanguageFilter.cs
+[prompt]: ../src/Translumo.Translation/AiTutor/AiTutorPrompt.cs
+[budget]: ../src/Translumo.Translation/AiTutor/AiTutorTokenBudget.cs
+[tutor-client]: ../src/Translumo.Translation/AiTutor/AiTutorClient.cs
+[tutor-service]: ../src/Translumo.Processing/TranslationProcessingService.cs
