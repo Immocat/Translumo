@@ -441,6 +441,7 @@ namespace Translumo.Processing
             try
             {
                 WindowsOcrLine[] lines;
+                IReadOnlyList<Languages> selectedLanguages;
                 var timer = Stopwatch.StartNew();
                 lock (_obj)
                 {
@@ -450,6 +451,7 @@ namespace Translumo.Processing
                     {
                         return;
                     }
+                    selectedLanguages = windowsOcr.Recognizer.AvailableLanguages;
                     lines = windowsOcr.Recognizer.Recognize(CaptureOnce(captureArea), token);
                     lock (_tutorLock)
                     {
@@ -474,7 +476,8 @@ namespace Translumo.Processing
                 }
 
                 var profile = AiTutorProfile.Load();
-                var capture = AiTutorPrompt.CreateCaptureMessage(lines.Select(line => (line.Language, line.Text)));
+                var capture = AiTutorPrompt.CreateCaptureMessage(lines.Select(line => (line.Language, line.Text)),
+                    selectedLanguages);
                 var key = (profile.Endpoint, profile.Model, AiTutorPrompt.Version, capture);
                 lock (_tutorLock)
                 {

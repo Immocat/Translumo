@@ -43,7 +43,7 @@ namespace Translumo.Translation.AiTutor
                         new { role = "user", content = captureMessage }
                     },
                     stream = false,
-                    reasoning_effort = "low",
+                    thinking = new { type = "disabled" },
                     max_completion_tokens = 1500
                 });
 
