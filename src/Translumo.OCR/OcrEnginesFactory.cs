@@ -81,6 +81,11 @@ namespace Translumo.OCR
             }
         }
 
+        public WindowsOcrRecognizer CreateWindowsRecognizer(IEnumerable<Languages> languages)
+        {
+            return new WindowsOcrRecognizer(languages.Select(_languageService.GetLanguageDescriptor));
+        }
+
         private IOCREngine? TryGetEngine<TEngine>(Func<TEngine> ocrFactoryFunc, Languages detectionLanguage)
             where TEngine : IOCREngine
         {

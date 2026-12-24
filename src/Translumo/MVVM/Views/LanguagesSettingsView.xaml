@@ -44,7 +44,39 @@
                     <Setter Property="Margin" Value="0,0,0,20" />
                 </Style>
             </StackPanel.Resources>
+            <StackPanel Visibility="{Binding UseWindowsOcr, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Label
+                    Padding="0,0,0,6"
+                    Content="{DynamicResource Str.LangSettings.OcrSourceLanguages}" />
+                <ItemsControl ItemsSource="{Binding OcrLanguageOptions}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox
+                                MinWidth="108"
+                                Margin="0,0,8,5"
+                                Content="{Binding Language.DisplayName}"
+                                IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                IsEnabled="{Binding CanToggle}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
             <StackPanel Orientation="Horizontal">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Margin" Value="0,0,0,20" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding UseWindowsOcr}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
                 <ComboBox
                     DisplayMemberPath="DisplayName"
                     FontSize="14"

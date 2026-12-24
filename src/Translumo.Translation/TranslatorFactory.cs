@@ -33,5 +33,17 @@ namespace Translumo.Translation
                     throw new NotSupportedException();
             }
         }
+
+        public ITranslator CreateTranslator(TranslationConfiguration configuration, Languages sourceLanguage)
+        {
+            return CreateTranslator(new TranslationConfiguration
+            {
+                TranslateFromLang = sourceLanguage,
+                TranslateToLang = configuration.TranslateToLang,
+                Translator = configuration.Translator,
+                DeeplApiKey = configuration.DeeplApiKey,
+                YandexApiKey = configuration.YandexApiKey
+            });
+        }
     }
 }

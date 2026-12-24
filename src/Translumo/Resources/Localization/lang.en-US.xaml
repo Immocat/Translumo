@@ -27,6 +27,7 @@
 
     <!--  Language settings  -->
     <system:String x:Key="Str.LangSettings.SourceLang">Source language</system:String>
+    <system:String x:Key="Str.LangSettings.OcrSourceLanguages">Windows OCR languages</system:String>
     <system:String x:Key="Str.LangSettings.TranslationLang">Translation language</system:String>
     <system:String x:Key="Str.LangSettings.YandexApiKey">Yandex API key</system:String>
     <system:String x:Key="Str.LangSettings.DeeplApiKey">DeepL API key</system:String>

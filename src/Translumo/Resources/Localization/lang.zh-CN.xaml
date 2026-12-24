@@ -27,6 +27,7 @@
 
     <!--  Language settings  -->
     <system:String x:Key="Str.LangSettings.SourceLang">源语言（您想要翻译的语言）</system:String>
+    <system:String x:Key="Str.LangSettings.OcrSourceLanguages">Windows OCR 识别语言</system:String>
     <system:String x:Key="Str.LangSettings.TranslationLang">目标语言（您想要看到的语言）</system:String>
     <system:String x:Key="Str.LangSettings.YandexApiKey">Yandex API 密钥</system:String>
     <system:String x:Key="Str.LangSettings.DeeplApiKey">DeepL API 密钥</system:String>

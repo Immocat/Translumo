@@ -10,6 +10,8 @@ using OpenCvSharp;
 using Translumo.Infrastructure;
 using Translumo.OCR;
 using Translumo.OCR.Configuration;
+using Translumo.OCR.WindowsOCR;
+using Translumo.Infrastructure.Language;
 using Translumo.Processing.Configuration;
 using Translumo.Processing.Exceptions;
 using Translumo.Processing.Interfaces;
@@ -42,6 +44,7 @@ namespace Translumo.Processing
         private ITTSEngine _ttsEngine;
         private volatile IOCREngine[] _engines;
         private volatile ITranslator _translator;
+        private volatile WindowsOcrSession _windowsOcr;
         private TranslationConfiguration _translationConfiguration;
         private OcrGeneralConfiguration _ocrGeneralConfiguration;
         private TextProcessingConfiguration _textProcessingConfiguration;
@@ -72,9 +75,7 @@ namespace Translumo.Processing
             _ttsConfiguration = ttsConfiguration;
             _ttsEngine = ttsFactory.CreateTtsEngine(ttsConfiguration);
             _textProcessingConfiguration = textConfiguration;
-            _engines = InitializeEngines();
-            _translator = _translatorFactory.CreateTranslator(_translationConfiguration);
-            _textProvider.Language = translationConfiguration.TranslateFromLang;
+            ConfigureOcr();
 
             _translationConfiguration.PropertyChanged += TranslationConfigurationOnPropertyChanged;
             _ocrGeneralConfiguration.PropertyChanged += OcrGeneralConfigurationOnPropertyChanged;
@@ -88,9 +89,8 @@ namespace Translumo.Processing
                 return;
             }
 
-            if (!_engines.Any())
+            if (!CanProcess())
             {
-                _chatTextMediator.SendText("No OCR engine is selected!", false);
                 return;
             }
 
@@ -103,9 +103,8 @@ namespace Translumo.Processing
 
         public void ProcessOnce(RectangleF captureArea)
         {
-            if (!_engines.Any())
+            if (!CanProcess())
             {
-                _chatTextMediator.SendText("No OCR engine is selected!", false);
                 return;
             }
 
@@ -197,8 +196,10 @@ namespace Translumo.Processing
                     Thread.Sleep(GetIterationDelayMs(lastIterationType, sequentialText));
                     lock (_obj)
                     {
-                        if (!EnginesEnsureActual())
+                        var windowsOcr = _windowsOcr;
+                        if (windowsOcr == null ? !EnginesEnsureActual() : windowsOcr.Recognizer.AvailableLanguages.Count == 0)
                         {
+                            lastIterationType = IterationType.Short;
                             continue;
                         }
 
@@ -223,6 +224,18 @@ namespace Translumo.Processing
                         }
 
                         byte[] screenshot = _capturer.CaptureScreen();
+                        if (windowsOcr != null)
+                        {
+                            var lines = windowsOcr.Recognizer.Recognize(screenshot, cancellationToken);
+                            var original = ShowWindowsOcrText(lines);
+                            lastIterationType = IterationType.Full;
+                            if (lines.Length > 0 && !_textResultCacheService.IsCached(original, false))
+                            {
+                                activeTranslationTasks.Add(TranslateWindowsTextAsync(windowsOcr, lines, original, Guid.NewGuid()));
+                            }
+                            continue;
+                        }
+
                         var primaryDetected = _textProvider.GetText(primaryOcr, screenshot);
                         lastIterationType = IterationType.Short;
                         if (primaryDetected.ValidityScore == 0)
@@ -279,6 +292,10 @@ namespace Translumo.Processing
                         activeTranslationTasks.Add(TranslateTextAsync(bestDetected.Text, iterationId));
                     }
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 catch (CaptureException ex)
                 {
                     if (lastIterationType == IterationType.None)
@@ -304,7 +321,7 @@ namespace Translumo.Processing
                 }
                 catch (Exception ex)
                 {
-                    _chatTextMediator.SendText($"{_translator.GetType().Name} failed: {ex.Message}. Try to change translator, use a proxy or switch VPN location.", false);
+                    _chatTextMediator.SendText($"Processing failed: {ex.Message}", false);
                     _logger.LogError(ex, $"Processing iteration failed due to unknown error");
                 }
             }
@@ -333,17 +350,28 @@ namespace Translumo.Processing
                 lock (_obj)
                 {
                     byte[] screenshot = _onceTimeCapturer.CaptureScreen(captureArea);
-                    var taskResults = _engines.Select(engine => _textProvider.GetTextAsync(engine, screenshot)).ToArray();
-                    if (taskResults.Length == 0)
+                    var windowsOcr = _windowsOcr;
+                    if (windowsOcr != null)
                     {
-                        return;
+                        var lines = windowsOcr.Recognizer.Recognize(screenshot);
+                        var original = ShowWindowsOcrText(lines);
+                        translationTask = lines.Length == 0
+                            ? Task.CompletedTask
+                            : TranslateWindowsTextAsync(windowsOcr, lines, original, Guid.NewGuid());
                     }
+                    else
+                    {
+                        var taskResults = _engines.Select(engine => _textProvider.GetTextAsync(engine, screenshot)).ToArray();
+                        if (taskResults.Length == 0)
+                        {
+                            return;
+                        }
 
-                    // TODO: sometimes one of task (win tts) is not complete long time and translation is not working
-                    Task.WaitAll(taskResults);
-                    TextDetectionResult bestDetected = GetBestDetectionResult(taskResults, 3);
-                    _chatTextMediator.SendOcrText(bestDetected.RawText);
-                    translationTask = TranslateTextAsync(bestDetected.Text, Guid.NewGuid());
+                        Task.WaitAll(taskResults);
+                        TextDetectionResult bestDetected = GetBestDetectionResult(taskResults, 3);
+                        _chatTextMediator.SendOcrText(bestDetected.RawText);
+                        translationTask = TranslateTextAsync(bestDetected.Text, Guid.NewGuid());
+                    }
                 }
 
                 translationTask.Wait(TRANSLATION_TIMEOUT_MS);
@@ -360,7 +388,7 @@ namespace Translumo.Processing
             }
             catch (Exception ex)
             {
-                _chatTextMediator.SendText($"{_translator.GetType().Name} failed: {ex.Message}. Try to change translator, use a proxy or switch VPN location.", false);
+                _chatTextMediator.SendText($"Processing failed: {ex.Message}", false);
                 _logger.LogError(ex, $"Processing iteration failed due to unknown error");
             }
         }
@@ -368,6 +396,45 @@ namespace Translumo.Processing
         private async Task TranslateTextAsync(string text, Guid iterationId)
         {
             var translation = await _translator.TranslateTextAsync(text).ConfigureAwait(false);
+            PublishTranslation(text, translation, iterationId);
+        }
+
+        private string ShowWindowsOcrText(WindowsOcrLine[] lines)
+        {
+            var text = string.Join(Environment.NewLine, lines.Select(line => line.Text));
+            _chatTextMediator.SendOcrText(text);
+            return text;
+        }
+
+        private async Task TranslateWindowsTextAsync(WindowsOcrSession session, WindowsOcrLine[] lines,
+            string original, Guid iterationId)
+        {
+            var translated = new List<string>();
+            var separator = _textProcessingConfiguration.KeepFormatting ? Environment.NewLine : " ";
+            var start = 0;
+            while (start < lines.Length)
+            {
+                var end = start + 1;
+                var language = lines[start].Language;
+                while (end < lines.Length && lines[end].Language == language)
+                {
+                    end++;
+                }
+
+                var source = string.Join(separator, lines[start..end].Select(line => line.Text));
+                var translation = await session.Translators[language].TranslateTextAsync(source).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(translation))
+                {
+                    translated.Add(translation);
+                }
+                start = end;
+            }
+
+            PublishTranslation(original, string.Join(Environment.NewLine, translated), iterationId);
+        }
+
+        private void PublishTranslation(string text, string translation, Guid iterationId)
+        {
             if (!string.IsNullOrWhiteSpace(translation) && !_textResultCacheService.IsTranslatedCached(translation, iterationId))
             {
                 Interlocked.Exchange(ref _lastTranslatedTextTicks, DateTime.UtcNow.Ticks);
@@ -442,13 +509,7 @@ namespace Translumo.Processing
 
         private void TranslationConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(_translationConfiguration.TranslateFromLang))
-            {
-                _engines = InitializeEngines();
-                _textProvider.Language = _translationConfiguration.TranslateFromLang;
-            }
-
-            _translator = _translatorFactory.CreateTranslator(_translationConfiguration);
+            ConfigureOcr();
         }
 
         private void TtsConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -467,14 +528,53 @@ namespace Translumo.Processing
 
         private void OcrGeneralConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            _engines = InitializeEngines();
+            ConfigureOcr();
         }
 
-        private IOCREngine[] InitializeEngines()
+        private void ConfigureOcr()
         {
-            return _enginesFactory
-                .GetEngines(_ocrGeneralConfiguration.OcrConfigurations, _translationConfiguration.TranslateFromLang)
-                .ToArray();
+            lock (_obj)
+            {
+                if (_ocrGeneralConfiguration.GetConfiguration<WindowsOCRConfiguration>()?.Enabled == true)
+                {
+                    var recognizer = _enginesFactory.CreateWindowsRecognizer(_translationConfiguration.GetOcrSourceLanguages());
+                    var translators = recognizer.AvailableLanguages.ToDictionary(language => language,
+                        language => _translatorFactory.CreateTranslator(_translationConfiguration, language));
+                    _windowsOcr = new WindowsOcrSession(recognizer, translators);
+                    _engines = [];
+                }
+                else
+                {
+                    _engines = _enginesFactory
+                        .GetEngines(_ocrGeneralConfiguration.OcrConfigurations, _translationConfiguration.TranslateFromLang)
+                        .ToArray();
+                    _translator = _translatorFactory.CreateTranslator(_translationConfiguration);
+                    _textProvider.Language = _translationConfiguration.TranslateFromLang;
+                    _windowsOcr = null;
+                }
+                _textResultCacheService.Reset();
+            }
+        }
+
+        private bool CanProcess()
+        {
+            var windowsOcr = _windowsOcr;
+            if (windowsOcr != null)
+            {
+                var missing = windowsOcr.Recognizer.MissingLanguages;
+                if (missing.Count > 0)
+                {
+                    _chatTextMediator.SendText($"Missing Windows OCR language packs: {string.Join(", ", missing)}", TextTypes.Info);
+                }
+                return windowsOcr.Recognizer.AvailableLanguages.Count > 0;
+            }
+
+            if (_engines.Length > 0)
+            {
+                return true;
+            }
+            _chatTextMediator.SendText("No OCR engine is selected!", false);
+            return false;
         }
 
         public void Dispose()
@@ -495,5 +595,8 @@ namespace Translumo.Processing
             Full = 1,
             Short = 2
         }
+
+        private sealed record WindowsOcrSession(WindowsOcrRecognizer Recognizer,
+            IReadOnlyDictionary<Languages, ITranslator> Translators);
     }
 }

@@ -5,6 +5,7 @@ using Serilog.Core;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Speech.Synthesis;
@@ -32,6 +33,8 @@ namespace Translumo.MVVM.ViewModels
 
 
         public IList<DisplayLanguage> AvailableLanguages { get; set; }
+        public IReadOnlyList<OcrLanguageOption> OcrLanguageOptions { get; }
+        public bool UseWindowsOcr => _ocrConfiguration.GetConfiguration<WindowsOCRConfiguration>()?.Enabled == true;
         public IList<DisplayLanguage> AvailableTranslationLanguages { get; set; }
 
         public TranslationConfiguration Model { get; set; }
@@ -174,6 +177,51 @@ namespace Translumo.MVVM.ViewModels
             this._dialogService = dialogService;
             this._ocrConfiguration = ocrConfiguration;
             this._logger = logger;
+            var selected = Model.GetOcrSourceLanguages();
+            OcrLanguageOptions = AvailableLanguages.Select(language =>
+                new OcrLanguageOption(language, selected.Contains(language.LanguageDescriptor.Language))).ToArray();
+            foreach (var option in OcrLanguageOptions)
+            {
+                option.PropertyChanged += OcrLanguageOnPropertyChanged;
+            }
+            UpdateOcrLanguageOptions();
+            _ocrConfiguration.PropertyChanged += OcrConfigurationOnPropertyChanged;
+        }
+
+        private void OcrConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            OnPropertyChanged(nameof(UseWindowsOcr));
+        }
+
+        private void OcrLanguageOnPropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(OcrLanguageOption.IsSelected) || sender is not OcrLanguageOption option)
+            {
+                return;
+            }
+
+            var language = option.Language.LanguageDescriptor.Language;
+            var selected = Model.GetOcrSourceLanguages();
+            var updated = option.IsSelected
+                ? selected.Append(language).Distinct().ToArray()
+                : selected.Where(item => item != language).ToArray();
+            if (updated.Length == 0)
+            {
+                option.IsSelected = true;
+                return;
+            }
+
+            Model.OcrSourceLanguages = updated;
+            UpdateOcrLanguageOptions();
+        }
+
+        private void UpdateOcrLanguageOptions()
+        {
+            var multipleSelected = OcrLanguageOptions.Count(option => option.IsSelected) > 1;
+            foreach (var option in OcrLanguageOptions)
+            {
+                option.CanToggle = !option.IsSelected || multipleSelected;
+            }
         }
 
         private void LoadAvailableVoices(string languageCode)
@@ -360,6 +408,7 @@ namespace Translumo.MVVM.ViewModels
 
         public void Dispose()
         {
+            _ocrConfiguration.PropertyChanged -= OcrConfigurationOnPropertyChanged;
             LocalizationManager.ReleaseChangedValuesCallbacks(this);
         }
     }

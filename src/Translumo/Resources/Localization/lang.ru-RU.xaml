@@ -27,6 +27,7 @@
 
     <!--  Language settings  -->
     <system:String x:Key="Str.LangSettings.SourceLang">Исходный язык</system:String>
+    <system:String x:Key="Str.LangSettings.OcrSourceLanguages">Языки Windows OCR</system:String>
     <system:String x:Key="Str.LangSettings.TranslationLang">Язык перевода</system:String>
     <system:String x:Key="Str.LangSettings.YandexApiKey">Ключ API Яндекса</system:String>
     <system:String x:Key="Str.LangSettings.DeeplApiKey">Ключ API DeepL</system:String>
