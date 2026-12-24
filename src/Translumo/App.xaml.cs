@@ -21,6 +21,7 @@ using Translumo.Infrastructure.MachineLearning;
 using Translumo.Infrastructure.Python;
 using Translumo.MVVM.Models;
 using Translumo.MVVM.ViewModels;
+using Translumo.MVVM.Views;
 using Translumo.OCR;
 using Translumo.OCR.Configuration;
 using Translumo.Processing;
@@ -132,6 +133,7 @@ namespace Translumo
 
             var configurationStorage = _serviceProvider.GetService<ConfigurationStorage>();
             configurationStorage.LoadConfiguration();
+            _serviceProvider.GetService<HotKeysConfiguration>().MigrateLegacyDefaults();
 
             var systemConfiguration = _serviceProvider.GetService<SystemConfiguration>();
             LocalizationManager.ChangeAppCulture(new CultureInfo(systemConfiguration.ApplicationCulture));
@@ -139,6 +141,10 @@ namespace Translumo
             var chatViewModel = _serviceProvider.GetService<ChatWindowViewModel>();
             var dialogService = _serviceProvider.GetService<DialogService>();
             dialogService.ShowWindowAsync(chatViewModel);
+
+            var ocrOutput = new OcrOutputWindow(_serviceProvider.GetService<ChatUITextMediator>(),
+                _serviceProvider.GetService<ChatWindowConfiguration>());
+            ocrOutput.Show();
 
             _serviceProvider.RegisterUIInputController();
         }

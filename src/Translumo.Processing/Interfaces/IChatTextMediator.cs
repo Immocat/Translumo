@@ -10,6 +10,8 @@ namespace Translumo.Processing.Interfaces
 
         void ClearTexts();
 
+        void SendOcrText(string text);
+
         // New: send original + translated
         void SendText(string original, string translated);
     }

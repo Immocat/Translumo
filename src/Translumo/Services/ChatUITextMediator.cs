@@ -10,6 +10,20 @@ namespace Translumo.Services
         public event EventHandler<TranslatedEventArgs> TextRaised;
         public event EventHandler ClearTextsRaised; 
         public event EventHandler<TranslatedWithOriginalEventArgs> TextWithOriginalRaised;
+        public event EventHandler<string> OcrTextRaised;
+
+        private string _lastOcrText;
+
+        public void SendOcrText(string text)
+        {
+            if (_lastOcrText == text)
+            {
+                return;
+            }
+
+            _lastOcrText = text;
+            OcrTextRaised?.RaiseOnUIThread(this, text);
+        }
 
         public void SendText(string text, bool successful)
         {

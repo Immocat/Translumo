@@ -29,7 +29,7 @@
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal">
                         <controls:HotkeyInput
-                            Width="90"
+                            Width="130"
                             VerticalContentAlignment="Center"
                             Background="{DynamicResource PrimaryHueLightBrush}"
                             GamepadHotKey="{Binding GamepadHotKey, Mode=TwoWay, Converter={StaticResource GamepadKeyCombinationValueConverter}}"

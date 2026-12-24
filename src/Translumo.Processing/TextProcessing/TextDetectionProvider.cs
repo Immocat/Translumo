@@ -42,13 +42,14 @@ namespace Translumo.Processing.TextProcessing
             try
             {
                 var detectedLines = ocrEngine.GetTextLines(img);
-                var resultText = PreProcessTextLines(detectedLines);
+                var rawText = string.Join(Environment.NewLine, detectedLines);
                 var scorePrediction = _textValidityPredictor.Predict(detectedLines, out var validatedText);
 
                 return new TextDetectionResult(ocrEngine, _languageDescriptor)
                 {
                     ValidityScore = scorePrediction,
-                    Text = _configuration.KeepFormatting ? string.Join(Environment.NewLine, detectedLines) :  resultText,
+                    RawText = rawText,
+                    Text = _configuration.KeepFormatting ? rawText : PreProcessTextLines(detectedLines),
                     ValidatedText = validatedText
                 };
             }

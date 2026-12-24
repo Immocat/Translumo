@@ -9,11 +9,11 @@ namespace Translumo.HotKeys
         public static HotKeysConfiguration Default => new HotKeysConfiguration()
         {
             ChatVisibilityKey = new HotKeyInfo(Key.T, KeyModifier.Alt),
-            SelectAreaKey = new HotKeyInfo(Key.Q, KeyModifier.Alt),
+            SelectAreaKey = new HotKeyInfo(Key.S, KeyModifier.Alt),
             SettingVisibilityKey = new HotKeyInfo(Key.G, KeyModifier.Alt),
             TranslationStateKey = new HotKeyInfo(Key.OemTilde, KeyModifier.None),
             ShowSelectionAreaKey = new HotKeyInfo(Key.Y, KeyModifier.Alt),
-            OnceTranslateKey = new HotKeyInfo(Key.F, KeyModifier.Shift),
+            OnceTranslateKey = new HotKeyInfo(Key.Space, KeyModifier.Ctrl | KeyModifier.Alt),
             WindowStyleChangeKey = new HotKeyInfo(Key.T, KeyModifier.Ctrl),
 
             ChatVisibilityGamepadKey = new GamepadHotKeyInfo(GamepadKeyCode.None),
@@ -24,6 +24,29 @@ namespace Translumo.HotKeys
             OnceTranslateGamepadKey = new GamepadHotKeyInfo(GamepadKeyCode.None),
             WindowStyleChangeGamepadKey = new GamepadHotKeyInfo(GamepadKeyCode.None)
         };
+
+        public bool LegacyDefaultsMigrated { get; set; }
+
+        internal void MigrateLegacyDefaults()
+        {
+            if (LegacyDefaultsMigrated)
+            {
+                return;
+            }
+
+            var defaults = Default;
+            if (SelectAreaKey?.Equals(new HotKeyInfo(Key.Q, KeyModifier.Alt)) == true)
+            {
+                SelectAreaKey = defaults.SelectAreaKey;
+            }
+
+            if (OnceTranslateKey?.Equals(new HotKeyInfo(Key.F, KeyModifier.Shift)) == true)
+            {
+                OnceTranslateKey = defaults.OnceTranslateKey;
+            }
+
+            LegacyDefaultsMigrated = true;
+        }
 
         public HotKeyInfo ChatVisibilityKey
         {

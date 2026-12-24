@@ -63,7 +63,7 @@ Version 1.1.0 moves DeepL and Yandex onto their official APIs, so both now need 
 1. Open the Settings (**Alt+G**)
 2. Select languages: source language for OCR and translation language
 3. Select text recognition engines (see Usage Tips for recommended modes)
-4. Define the capture area: press **Alt+Q** and select an area on the screen
+4. Define the capture area: press **Alt+S** and select an area on the screen
 5. Run translation (press **~**)
 
 ### Which OCR Engine to Use

@@ -1,5 +1,7 @@
 ﻿using System.Windows.Input;
 
+using Translumo.HotKeys;
+
 namespace Translumo.MVVM.Common
 {
     public struct KeyCombination
@@ -9,13 +11,7 @@ namespace Translumo.MVVM.Common
 
         public override string ToString()
         {
-            var keyStr = Key == Key.Oem3 ? "~" : Key.ToString();
-            if (Modifier == ModifierKeys.None)
-            {
-                return keyStr;
-            }
-
-            return $"{Modifier}+{keyStr}";
+            return HotKeyInfo.Format(Key, (KeyModifier)Modifier);
         }
     }
 }

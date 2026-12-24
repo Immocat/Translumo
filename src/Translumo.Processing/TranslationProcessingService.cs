@@ -225,7 +225,13 @@ namespace Translumo.Processing
                         byte[] screenshot = _capturer.CaptureScreen();
                         var primaryDetected = _textProvider.GetText(primaryOcr, screenshot);
                         lastIterationType = IterationType.Short;
-                        if (primaryDetected.ValidityScore == 0 || _textResultCacheService.IsCached(primaryDetected.Text, sequentialText))
+                        if (primaryDetected.ValidityScore == 0)
+                        {
+                            _chatTextMediator.SendOcrText(primaryDetected.RawText);
+                            continue;
+                        }
+
+                        if (_textResultCacheService.IsCached(primaryDetected.Text, sequentialText))
                         {
                             continue;
                         }
@@ -254,6 +260,7 @@ namespace Translumo.Processing
                         Task.WaitAll(detectedResults);
 
                         TextDetectionResult bestDetected = GetBestDetectionResult(detectedResults, 3);
+                        _chatTextMediator.SendOcrText(bestDetected.RawText);
                         if (bestDetected.ValidityScore <= MIN_SCORE_THRESHOLD)
                         {
                             sequentialText = false;
@@ -335,6 +342,7 @@ namespace Translumo.Processing
                     // TODO: sometimes one of task (win tts) is not complete long time and translation is not working
                     Task.WaitAll(taskResults);
                     TextDetectionResult bestDetected = GetBestDetectionResult(taskResults, 3);
+                    _chatTextMediator.SendOcrText(bestDetected.RawText);
                     translationTask = TranslateTextAsync(bestDetected.Text, Guid.NewGuid());
                 }
 

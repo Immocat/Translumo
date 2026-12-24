@@ -1,0 +1,42 @@
+<Window
+    x:Class="Translumo.MVVM.Views.OcrOutputWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="OCR output"
+    Width="420"
+    Height="200"
+    MinWidth="220"
+    MinHeight="100"
+    AllowsTransparency="True"
+    ResizeMode="CanResizeWithGrip"
+    ShowActivated="False"
+    ShowInTaskbar="False"
+    Topmost="True"
+    WindowStyle="None">
+    <Window.Background>
+        <SolidColorBrush Color="{Binding BackgroundColor}" Opacity="{Binding BackgroundOpacity}" />
+    </Window.Background>
+    <Window.Foreground>
+        <SolidColorBrush Color="{Binding FontColor}" />
+    </Window.Foreground>
+    <DockPanel Margin="10">
+        <TextBlock
+            Padding="2,0,2,7"
+            Background="Transparent"
+            DockPanel.Dock="Top"
+            FontWeight="SemiBold"
+            MouseLeftButtonDown="Header_MouseLeftButtonDown"
+            Text="OCR output" />
+        <TextBox
+            x:Name="Output"
+            Padding="2"
+            Background="Transparent"
+            BorderThickness="0"
+            FontSize="{Binding FontSize}"
+            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Window}}"
+            IsReadOnly="True"
+            Text="Waiting for a capture…"
+            TextWrapping="Wrap"
+            VerticalScrollBarVisibility="Auto" />
+    </DockPanel>
+</Window>

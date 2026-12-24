@@ -37,9 +37,17 @@ namespace Translumo.Infrastructure.Language
                     UseWordTokenizer = true, UseSpaceRemover = false, Asian = true
                 },
                 new LanguageDescriptor() { Language = Languages.Italian, Code = "it-IT", IsoCode = "it", TranslationOnly = true },
-                new LanguageDescriptor() { Language = Languages.French, Code = "fr-FR", IsoCode = "fr", TranslationOnly = true },
+                new LanguageDescriptor()
+                {
+                    Language = Languages.French, Code = "fr-FR", IsoCode = "fr",
+                    SupportedNamedBlocks = new[] { "IsBasicLatin", "IsLatin-1Supplement", "IsLatinExtended-A" }
+                },
                 new LanguageDescriptor() { Language = Languages.German, Code = "de-DE", IsoCode = "de", TranslationOnly = true },
-                new LanguageDescriptor() { Language = Languages.Spanish, Code = "es-ES", IsoCode = "es", TranslationOnly = true },
+                new LanguageDescriptor()
+                {
+                    Language = Languages.Spanish, Code = "es-ES", IsoCode = "es",
+                    SupportedNamedBlocks = new[] { "IsBasicLatin", "IsLatin-1Supplement", "IsLatinExtended-A" }
+                },
                 new LanguageDescriptor() { Language = Languages.Portuguese, Code = "pt-PT", IsoCode = "pt", TranslationOnly = true },
                 new LanguageDescriptor() { Language = Languages.Vietnamese, Code = "vi-VN", IsoCode = "vi", TranslationOnly = true },
                 new LanguageDescriptor() { Language = Languages.Turkish, Code = "tr-TR", IsoCode = "tr", TranslationOnly = true },

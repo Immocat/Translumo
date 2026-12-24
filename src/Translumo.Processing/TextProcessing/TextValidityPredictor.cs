@@ -16,6 +16,8 @@ namespace Translumo.Processing.TextProcessing
 {
     public class TextValidityPredictor : IDisposable
     {
+        private const float AlphabetMatchScore = 3.0f;
+
         public Languages Language
         {
             get => _language;
@@ -101,6 +103,11 @@ namespace Translumo.Processing.TextProcessing
                 validatedText = _textTokenizer.Tokenize(validatedText);
             }
 
+            if (string.IsNullOrEmpty(_languageDescriptor.TextScorePredictorModel))
+            {
+                return AlphabetMatchScore;
+            }
+
             var curAttempt = 0;
             if (!_validityPredictor.Loaded)
             {
@@ -129,16 +136,18 @@ namespace Translumo.Processing.TextProcessing
             _sync.Reset();
             _logger.LogTrace($"Initialization prediction model (lang: {Language})");
             _languageDescriptor = _languageService.GetLanguageDescriptor(Language);
-            var modelPath = Path.Combine(_predictionModelsPath, _languageDescriptor.TextScorePredictorModel);
-
-            try
+            var model = _languageDescriptor.TextScorePredictorModel;
+            if (!string.IsNullOrEmpty(model))
             {
-                _validityPredictor.LoadModel(modelPath);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"Predictor model loading error");
-                throw;
+                try
+                {
+                    _validityPredictor.LoadModel(Path.Combine(_predictionModelsPath, model));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Predictor model loading error");
+                    throw;
+                }
             }
 
             _sync.Set();

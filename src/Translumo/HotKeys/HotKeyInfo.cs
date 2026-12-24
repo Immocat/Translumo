@@ -31,13 +31,16 @@ namespace Translumo.HotKeys
 
         public override string ToString()
         {
-            var keyStr = Key == Key.Oem3 ? "~" : Key.ToString();
-            if (KeyModifier == KeyModifier.None)
-            {
-                return keyStr;
-            }
+            return Format(Key, KeyModifier);
+        }
 
-            return KeyModifier.ToString() + "+" + keyStr;
+        internal static string Format(Key key, KeyModifier modifier)
+        {
+            return ((modifier & KeyModifier.Ctrl) != 0 ? "Ctrl+" : "")
+                + ((modifier & KeyModifier.Alt) != 0 ? "Alt+" : "")
+                + ((modifier & KeyModifier.Shift) != 0 ? "Shift+" : "")
+                + ((modifier & KeyModifier.Win) != 0 ? "Win+" : "")
+                + (key == Key.Oem3 ? "~" : key.ToString());
         }
     }
 }

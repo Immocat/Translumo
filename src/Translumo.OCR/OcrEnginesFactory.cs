@@ -55,7 +55,11 @@ namespace Translumo.OCR
 
                 if (confType == typeof(EasyOCRConfiguration))
                 {
-                    if (!TryRemoveIfDisabled<EasyOCREngine>(ocrConfiguration))
+                    if (string.IsNullOrEmpty(langDescriptor.EasyOcrCode))
+                    {
+                        RemoveCachedEngine<EasyOCREngine>();
+                    }
+                    else if (!TryRemoveIfDisabled<EasyOCREngine>(ocrConfiguration))
                     {
                         var engine = TryGetEngine(() => new EasyOCREngine(langDescriptor, _pythonEngine, _logger), detectionLanguage);
                         if (engine != null)
