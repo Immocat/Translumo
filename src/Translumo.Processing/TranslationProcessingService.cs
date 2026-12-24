@@ -493,8 +493,10 @@ namespace Translumo.Processing
                     _chatTextMediator.SendText("AI Tutor is preparing an explanation…", TextTypes.Info);
                 }
 
+                var captureChars = (int)lines.Sum(line => (long)line.Text.Length);
                 timer.Restart();
-                var answer = await _tutorClient.ExplainAsync(profile, capture, token).ConfigureAwait(false);
+                var answer = await _tutorClient.ExplainAsync(profile, capture,
+                    AiTutorTokenBudget.ForCaptureChars(captureChars), token).ConfigureAwait(false);
                 _logger.LogInformation("AI Tutor capture and OCR took {OcrMs} ms. API took {ApiMs} ms.",
                     ocrMs, timer.ElapsedMilliseconds);
                 lock (_tutorLock)

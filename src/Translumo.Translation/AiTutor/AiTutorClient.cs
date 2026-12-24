@@ -18,7 +18,8 @@ namespace Translumo.Translation.AiTutor
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         });
 
-        public async Task<string> ExplainAsync(AiTutorProfile profile, string captureMessage, CancellationToken cancellationToken)
+        public async Task<string> ExplainAsync(AiTutorProfile profile, string captureMessage, int maxCompletionTokens,
+            CancellationToken cancellationToken)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -44,7 +45,7 @@ namespace Translumo.Translation.AiTutor
                     },
                     stream = false,
                     thinking = new { type = "disabled" },
-                    max_completion_tokens = 1500
+                    max_completion_tokens = maxCompletionTokens
                 });
 
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
