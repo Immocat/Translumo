@@ -64,6 +64,8 @@ Display an ordinary Japanese sentence in another window. Press **Ctrl+Alt+Space*
 
 For continuous translation, set the capture region with **Alt+S** and press the **grave accent** key to toggle processing. Change the displayed sentence and check for an update. These are the [default hotkeys](../src/Translumo/HotKeys/HotKeysConfiguration.cs#L9). Use the bindings shown in settings if your keyboard layout or configuration differs.
 
+Press **Alt+Y** to show or hide the capture region preview. It outlines the selected area and slightly dims the rest of that display. Clicks and scrolling pass through, and the active window keeps keyboard focus. If you select a different region while the preview is visible, it updates to match.
+
 In **Settings → Languages**, check one or more **Windows OCR languages** and select a translation language separately. Each checked language with an installed Windows OCR capability gets one pass per capture. To test the merge, check Japanese and English, select a region containing both, and compare the lines in **OCR output** with the screen. Windows OCR recognizers also read Latin text in every language pass, so the app drops lines that are not plausible for a selected language: Japanese, Chinese, Korean, and Russian require their script, while English, French, and Spanish are separated only when a line carries clues for another language. Isolated names or digits without clues may still pass, and the spaces Windows OCR inserts between Japanese and Chinese glyphs are removed.
 
 If the build succeeds but launching or translating fails, look for logs under `Logs` in the output folder. A successful build verifies compilation and asset setup. The hotkey check verifies capture, OCR, and the configured translator.

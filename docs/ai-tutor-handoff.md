@@ -75,6 +75,14 @@ For a desktop smoke test, put a French sentence, an English sentence, and a cloc
 
 A synthetic Windows OCR fixture found four lines and accepted only the French sentence. Local checks covered ambiguous text, a nearby exercise option, two-frame stability, replacement, paused deduplication, cache identity, and retry limits. The accepted synthetic line streamed successfully over direct DeepSeek with an RMB footer. First text took 1.98 seconds and the full response took 2.70 seconds. The maintainer also verified automatic mode with direct DeepSeek in the Release desktop app. Live MiniMax verification remains pending.
 
+## Capture region preview
+
+Use **Alt+S** to select the continuous capture region and **Alt+Y** to toggle its preview. The preview keeps the selection clear, draws a fine outline, and dims the rest of that display by about 30%. It stays on top while clicks and scrolling go to the underlying window. The active window keeps keyboard focus.
+
+[CaptureRegionPreviewWindow](../src/Translumo/MVVM/Views/CaptureRegionPreviewWindow.cs) is a modeless layered window with native click-through and no-activation flags, and Windows capture exclusion. It places the mask on the display containing the largest part of the saved region and leaves the opening aligned using screen coordinates. The preview hides during region selection. It returns over the new region after **Alt+S**, or over the saved region after a one-shot capture dialog.
+
+The Release desktop fixture verified the dimmed and clear pixels, click-through on the dimmed area and outline, focus retention, capture exclusion, and repositioning. The maintainer confirmed the **Alt+Y** behavior in Release.
+
 ## Offline desktop smoke test
 
 Start a small OpenAI-compatible streaming stub in a separate PowerShell window. It prints the message count for each request and pauses between chunks. Use synthetic text for captures.
@@ -142,6 +150,7 @@ Offline fixtures against the Release client passed for both providers. They exer
 - `070d254` Added direct DeepSeek Flash and the small RMB cost footer using mainland pricing and Beijing request time. The maintainer verified the cost line in Release.
 - `ec6b6ca` Added streaming for both providers. The chat updates one reply in place and marks partial replies on cancellation or failure. DeepSeek cost uses the streamed token counts at completion. The maintainer tested the streaming Release, and the client checks are recorded under [Live provider verification](#live-provider-verification).
 - Automatic tutor mode added separate target language settings, local block selection, repeated-text suppression, and bounded retries. See [Automatic tutor mode](#automatic-tutor-mode) for the Windows OCR and direct DeepSeek checks.
+- **Alt+Y** now toggles a click-through capture preview with outside dimming. See [Capture region preview](#capture-region-preview) for details and desktop verification.
 
 ### Open items
 

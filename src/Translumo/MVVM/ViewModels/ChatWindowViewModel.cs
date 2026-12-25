@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using RectangleF = System.Drawing.RectangleF;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Translumo.Dialog;
@@ -9,6 +10,7 @@ using Translumo.HotKeys;
 using Translumo.Infrastructure;
 using Translumo.Infrastructure.Constants;
 using Translumo.MVVM.Models;
+using Translumo.MVVM.Views;
 using Translumo.Processing.Interfaces;
 using Translumo.Services;
 using Translumo.Translation.Configuration;
@@ -33,6 +35,7 @@ namespace Translumo.MVVM.ViewModels
 
         private bool _chatWindowIsVisible = true;
         private bool _hasUpdates = false;
+        private CaptureRegionPreviewWindow _captureRegionPreview;
 
         private readonly DialogService _dialogService;
         private readonly IServiceProvider _serviceProvider;
@@ -106,28 +109,69 @@ namespace Translumo.MVVM.ViewModels
         private void HotKeysManagerOnSelectAreaKeyPressed(object sender, EventArgs e)
         {
             Model.EndTranslation();
-            
-            var result = _dialogService.ShowWindowDialog<SelectionAreaWindow>(out var window);
-            if (result.HasValue && result.Value)
-            {
-                Model.CaptureConfiguration.CaptureArea = window.SelectedArea;
-            }
+            SelectCaptureArea(saveRegion: true);
         }
 
         private void HotKeysManagerOnShowSelectionAreaKeyPressed(object sender, EventArgs e)
         {
-            if (!Model.CaptureConfiguration.CaptureArea.IsEmpty)
+            if (_dialogService.WindowIsOpened<SelectionAreaWindow>())
             {
-                _dialogService.ShowWindowDialog<SelectionAreaWindow>(out _, Model.CaptureConfiguration.CaptureArea);
+                return;
+            }
+            if (_captureRegionPreview != null)
+            {
+                _captureRegionPreview.Close();
+                return;
+            }
+
+            var region = Model.CaptureConfiguration.CaptureArea;
+            if (!region.IsEmpty)
+            {
+                _captureRegionPreview = new CaptureRegionPreviewWindow();
+                _captureRegionPreview.Closed += (_, _) => _captureRegionPreview = null;
+                _captureRegionPreview.ShowRegion(region);
             }
         }
 
         private void HotKeysManagerOnOnceTranslateKeyPressed(object sender, EventArgs e)
         {
-            var result = _dialogService.ShowWindowDialog<SelectionAreaWindow>(out var window);
-            if (result.HasValue && result.Value)
+            if (SelectCaptureArea(saveRegion: false) is { } region)
             {
-                Model.OnceTranslation(window.SelectedArea);
+                Model.OnceTranslation(region);
+            }
+        }
+
+        private RectangleF? SelectCaptureArea(bool saveRegion)
+        {
+            if (_dialogService.WindowIsOpened<SelectionAreaWindow>())
+            {
+                return null;
+            }
+
+            _captureRegionPreview?.Hide();
+            try
+            {
+                if (_dialogService.ShowWindowDialog<SelectionAreaWindow>(out var window) != true)
+                {
+                    return null;
+                }
+                if (saveRegion)
+                {
+                    Model.CaptureConfiguration.CaptureArea = window.SelectedArea;
+                }
+                return window.SelectedArea;
+            }
+            finally
+            {
+                var region = Model.CaptureConfiguration.CaptureArea;
+                if (region.IsEmpty)
+                {
+                    _captureRegionPreview?.Close();
+                }
+                else
+                {
+                    _captureRegionPreview?.ShowRegion(region);
+                }
             }
         }
 

@@ -46,7 +46,7 @@
     <system:String x:Key="Str.Hotkeys.SettingsVisibility">Open/close the Settings window</system:String>
     <system:String x:Key="Str.Hotkeys.SelectArea">Select screen capture area</system:String>
     <system:String x:Key="Str.Hotkeys.OnOffTranslation">On/off translation</system:String>
-    <system:String x:Key="Str.Hotkeys.ShowSelectArea">Show selected screen capture area</system:String>
+    <system:String x:Key="Str.Hotkeys.ShowSelectArea">Toggle capture region preview</system:String>
     <system:String x:Key="Str.Hotkeys.OnceTranslate">Select area and translate text once</system:String>
     <system:String x:Key="Str.Hotkeys.WindowChangeStyle">Lock/unlock translation window</system:String>
     <system:String x:Key="Str.Hotkeys.SettingsShowHelp">Press '{0}' to open the Settings</system:String>

@@ -18,24 +18,14 @@ namespace Translumo
         private bool _mouseIsDown = false; // Set to 'true' when mouse is held down.
         private Point _relativeInitialPos; // The point where the mouse button was clicked down.
 
-        private readonly bool _readonlyMode = false;
-
         public SelectionAreaWindow()
         {
             InitializeComponent();
         }
 
-        public SelectionAreaWindow(RectangleF rectangle)
-        {
-            InitializeComponent();
-
-            this._readonlyMode = true;
-            this.SelectedArea = rectangle;
-        }
-
         private void Grid_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (e.ChangedButton != MouseButton.Left || _readonlyMode)
+            if (e.ChangedButton != MouseButton.Left)
             {
                 CloseDialog(true);
                 return;
@@ -67,11 +57,6 @@ namespace Translumo
 
         private void Grid_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (_readonlyMode)
-            {
-                return;
-            }
-
             // Release the mouse capture and stop tracking it.
             _mouseIsDown = false;
             theGrid.ReleaseMouseCapture();
@@ -136,22 +121,5 @@ namespace Translumo
             this.Topmost = true;
         }
 
-        private void SelectionAreaWindow_OnLoaded(object sender, RoutedEventArgs e)
-        {
-            if (!SelectedArea.IsEmpty && _readonlyMode)
-            {
-                var leftUpperPoint = this.PointFromScreen(new Point(SelectedArea.X, SelectedArea.Y));
-                var rightBottomPoint = this.PointFromScreen(new Point(SelectedArea.Right, SelectedArea.Bottom));
-                DrawSelection(leftUpperPoint.X, leftUpperPoint.Y, rightBottomPoint.X - leftUpperPoint.X, rightBottomPoint.Y - leftUpperPoint.Y);
-            }
-        }
-
-        private void SelectionAreaWindow_OnKeyDown(object sender, KeyEventArgs e)
-        {
-            if (_readonlyMode)
-            {
-                CloseDialog(true);
-            }
-        }
     }
 }
