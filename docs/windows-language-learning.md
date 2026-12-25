@@ -2,7 +2,7 @@
 
 This fork extends Translumo into a Windows learning tool for Japanese, French, and Spanish. A learner selects a screen rectangle and triggers one capture with a hotkey or button. The app reads the rectangle locally and shows the original text, a translation, grammar notes, and vocabulary in a translucent panel. Exercise mode can provide an answer and explain it. Automatic mode follows changes in the selected region after it finds stable target-language text worth explaining.
 
-This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The current development milestone is the [manual AI tutor](ai-tutor-handoff.md), which has offline and live provider coverage; streaming follows in stage 3.
+This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The [manual AI tutor](ai-tutor-handoff.md) now has provider selection, streaming, and a direct DeepSeek cost estimate. Automatic capture and relevance filtering are the next planned stage.
 
 ## Implementation history
 
@@ -16,6 +16,8 @@ This plan covers the Windows desktop app. Synchronization, browser extensions, a
 | `4ff274d` | Made tutor replies concise, added `selectedLanguages` to the capture message, and switched the client to `thinking: {"type": "disabled"}` for DeepSeek-Flash. | Release built. On three live captures, replies took 1.7–3.0 s against 2.9–4.7 s with `low` effort and kept the sections and the exercise answer. |
 | `ed1b9cd` | Removed the 原文 section from the tutor prompt, bumped the prompt version to 3, and added `AiTutorTokenBudget`, which sizes `max_completion_tokens` per capture as `clamp(600 + 1.0 × characters, 800, 6000)`. | Release built. Live DeepSeek-Flash replies for captures from 24 to 1422 characters used 161–762 tokens and ended with `stop` under the computed budgets. |
 | `9ac4c93` | Appended the recognized text to the chat panel immediately as a `## 原文` Markdown entry and appended the model reply after it, with no placeholder line. OCR lines are Markdown-escaped with hard line breaks. | Release built. Generated Markdown checked for escaping and line breaks. Interactive desktop pass of the new panel flow is pending. |
+| `070d254` | Added the direct DeepSeek Flash choice and the small RMB estimate based on mainland peak and off-peak rates. | The maintainer confirmed the cost line in Release. |
+| `ec6b6ca` | Streamed MiniMax and DeepSeek into separate replies across captures, kept partial replies labeled on interruption, and used final DeepSeek usage for the RMB footer. | Release built and the maintainer tested it. Both offline stream fixtures passed. Direct DeepSeek passed live, and the mainland MiniMax endpoint was unreachable from the test connection. |
 
 Google translation remains available. A diagnostic probe returned HTTP 429 on the primary endpoint and HTTP 200 on the fallback during testing. Google latency changes were deferred.
 
@@ -31,7 +33,7 @@ Hotkey or UI → region capture → OCR → ordinary translation or manual AI tu
 4. The [continuous loop][loop] displays the merged Windows OCR text and reuses successful translations through the [Windows translation cache][windows-cache]. The legacy [text cache][cache] handles OCR validity and deduplication for the older processing path.
 5. [TranslatorFactory][translators] builds the provider behind [ITranslator][translator-interface]. The [result path][result] publishes translation and original-plus-translation events and invokes TTS. The [UI mediator][mediator] exposes events to the desktop app, including the `## 原文` entry and Markdown tutor replies.
 6. [ChatWindowView][chat-view] already has a translucent, borderless WPF window with a `RichTextBox`. Its [code-behind][chat-code] handles topmost behavior. [App.xaml.cs][di] registers services and [ConfigurationStorage][config] handles settings loading and saving.
-7. The manual tutor path is [ExplainOnceAsync][explain-once] in [TranslationProcessingService][tutor-service]. [AiTutorPrompt][prompt] builds the system message and the capture JSON with `selectedLanguages`, and formats the 原文 entry; [AiTutorTokenBudget][budget] sizes `max_completion_tokens`; [AiTutorClient][tutor-client] sends the request with a 30-second timeout. [WindowsOcrLanguageFilter][ocr-filter] holds the script rules and Latin clue patterns shared with the merger.
+7. The manual tutor path is [ExplainOnceAsync][explain-once] in [TranslationProcessingService][tutor-service]. [AiTutorPrompt][prompt] builds the system message and the capture JSON with `selectedLanguages`, and formats the 原文 entry. [AiTutorTokenBudget][budget] sizes the token limit for each capture. [AiTutorClient][tutor-client] reads the provider stream with a 30-second timeout. [WindowsOcrLanguageFilter][ocr-filter] holds the script rules and Latin clue patterns shared with the merger.
 
 ## Explanation contract
 
@@ -53,9 +55,9 @@ Launch the resulting app, select Japanese Windows OCR and Chinese translation, a
 
 The manual tutor now has a single-choice model setting for the configured MiniMax M Plan and the direct DeepSeek Flash API. MiniMax remains the default. Direct DeepSeek replies show a small RMB estimate based on returned token counts and the applicable mainland rate. The [AI tutor handoff](ai-tutor-handoff.md#direct-deepseek) records key setup, the pricing rules, and verification steps.
 
-Manual AI Tutor uses one OpenAI-compatible client for the full merged capture and shows completed Markdown in the existing WPF chat window. The mainland MiniMax profile uses `DeepSeek-Flash`, while the direct DeepSeek profile uses `deepseek-flash` and a separate key. Both request non-thinking responses and use a capture-length token budget. The maintainer verified the direct DeepSeek RMB footer in Release. The [AI tutor handoff](ai-tutor-handoff.md) describes configuration, the prompt, measured timings, and remaining checks.
+Manual AI Tutor sends the full merged capture and shows Markdown in the existing WPF chat window. The mainland MiniMax profile uses `DeepSeek-Flash`, while the direct DeepSeek profile uses `deepseek-flash` and a separate key. Both disable thinking and size the token budget to the capture. The maintainer verified the direct DeepSeek RMB footer in Release. The [AI tutor handoff](ai-tutor-handoff.md) describes configuration, the prompt, measured timings, and remaining checks.
 
-The first milestone uses non-streaming `chat/completions`; incremental updates follow in stage 3. The loopback harness passed request format, cache reuse, cancellation, missing credentials, 401/429, empty reply, timeout, and Markdown rendering. Live DeepSeek-Flash probes passed Japanese, French, mixed Japanese/French, and an exercise with concise replies, `selectedLanguages`, and per-capture token budgets from 24 to 1422 OCR characters. The chat panel shows the OCR text under 原文 as soon as recognition finishes and appends the model sections after it. Remaining interactive desktop checks are listed in the handoff.
+The original one-shot implementation passed loopback checks for request format, cache reuse, cancellation, missing credentials, HTTP 401 and 429, empty reply, timeout, and Markdown rendering. Live DeepSeek-Flash probes covered Japanese, French, mixed Japanese/French, and an exercise, with concise replies on captures from 24 to 1422 OCR characters.
 
 ## Stage 2 · French and Spanish OCR
 
@@ -63,9 +65,9 @@ The Windows OCR portion shipped ahead of stage 1. French and Spanish use `fr-FR`
 
 ## Stage 3 · Streaming explanation panel
 
-Adapt the existing chat window. Keep it movable, resizable, translucent, and configurable for topmost behavior. Avoid stealing focus from the source app and save window geometry. Provide manual capture, auto toggle, mode selection, stop, and clear, with capture/request status, model, and timing.
+The manual tutor streams MiniMax M Plan and direct DeepSeek responses into the existing WPF chat. 原文 appears first. The first answer text opens a Markdown section and subsequent updates refresh that section on the WPF dispatcher. The processing service uses request identity to keep successive captures separate. Canceled or interrupted partial replies remain visible with a status line, and only completed replies enter the cache.
 
-Parse Markdown with Markdig and display it using WPF `FlowDocument`. Read SSE through a cancellable `ILlmClient.StreamAsync` and pass start, update, finish, and error events to the UI. An `ExplainCoordinator` should own the active request and completed-result cache. Use request identity to reject late updates after replacement or cancellation. Marshal updates to the WPF dispatcher. A manual stop should cancel network work and stop updates. Check five quick captures for response mix-ups, focus behavior, and time to first text. The original plan targets roughly one to three seconds to first streamed text under normal conditions.
+The final DeepSeek event supplies usage for the small RMB footer. A cache replay shows ¥0. Debug traces record capture/OCR, first answer text, and total API time. The maintainer confirmed the streaming Release build looked correct in desktop testing. The [handoff](ai-tutor-handoff.md#live-provider-verification) records provider checks and the steps for testing rapid captures and cache replay.
 
 ## Stage 4 · Automatic mode and relevance filtering
 
