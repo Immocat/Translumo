@@ -3,6 +3,7 @@ using System.Drawing;
 using Translumo.Configuration;
 using Translumo.Infrastructure;
 using Translumo.Processing;
+using Translumo.Processing.Interfaces;
 
 namespace Translumo.MVVM.Models
 {
@@ -13,6 +14,7 @@ namespace Translumo.MVVM.Models
         public bool TranslationIsRunning => _translationProcessingService.IsStarted;
 
         public event EventHandler<ChatItemAddedEventArgs> ChatItemAdded;
+        public event EventHandler<TutorReplyUpdate> TutorReplyUpdated;
         public event EventHandler<ChatFirstItemsRemovedEventArgs> ChatFirstItemsRemoved;
 
         private const int CHAT_MAX_ITEMS = 50;
@@ -34,6 +36,20 @@ namespace Translumo.MVVM.Models
         public void AddChatItem(string text, TextTypes textType, string footer = null)
         {
             ChatItemAdded?.Invoke(this, new ChatItemAddedEventArgs(text, textType, footer));
+            CountChatItem();
+        }
+
+        public void UpdateTutorReply(TutorReplyUpdate update)
+        {
+            TutorReplyUpdated?.Invoke(this, update);
+            if (update.IsFirst)
+            {
+                CountChatItem();
+            }
+        }
+
+        private void CountChatItem()
+        {
             _chatItemsCount++;
             if (CHAT_MAX_ITEMS < _chatItemsCount)
             {

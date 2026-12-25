@@ -9,6 +9,7 @@ using Translumo.HotKeys;
 using Translumo.Infrastructure;
 using Translumo.Infrastructure.Constants;
 using Translumo.MVVM.Models;
+using Translumo.Processing.Interfaces;
 using Translumo.Services;
 using Translumo.Update;
 using Translumo.Utils;
@@ -56,6 +57,7 @@ namespace Translumo.MVVM.ViewModels
             hotKeysManager.OnceTranslateKeyPressed += HotKeysManagerOnOnceTranslateKeyPressed;
             hotKeysManager.WindowStyleChangeKeyPressed += HotKeysManagerOnWindowStyleChangeKeyPressed;
             chatTextMediator.TextRaised += ChatTextMediatorOnTextRaised;
+            chatTextMediator.TutorReplyUpdated += ChatTextMediatorOnTutorReplyUpdated;
             chatTextMediator.ClearTextsRaised += ChatTextMediatorOnClearTextsRaised;
         }
 
@@ -67,6 +69,11 @@ namespace Translumo.MVVM.ViewModels
         private void ChatTextMediatorOnTextRaised(object sender, TranslatedEventArgs e)
         {
             Model.AddChatItem(e.Text, e.TextType, e.Footer);
+        }
+
+        private void ChatTextMediatorOnTutorReplyUpdated(object sender, TutorReplyUpdate e)
+        {
+            Model.UpdateTutorReply(e);
         }
 
         private void ChatTextMediatorOnClearTextsRaised(object sender, EventArgs e)

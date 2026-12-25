@@ -8,6 +8,7 @@ namespace Translumo.Services
     public class ChatUITextMediator : IChatTextMediator
     {
         public event EventHandler<TranslatedEventArgs> TextRaised;
+        public event EventHandler<TutorReplyUpdate> TutorReplyUpdated;
         public event EventHandler ClearTextsRaised; 
         public event EventHandler<TranslatedWithOriginalEventArgs> TextWithOriginalRaised;
         public event EventHandler<string> OcrTextRaised;
@@ -43,6 +44,11 @@ namespace Translumo.Services
         public void SendTutorReply(string markdown, string footer)
         {
             TextRaised?.RaiseOnUIThread(this, new TranslatedEventArgs(markdown, TextTypes.TutorMarkdown, footer));
+        }
+
+        public void UpdateTutorReply(TutorReplyUpdate update)
+        {
+            TutorReplyUpdated?.RaiseOnUIThread(this, update);
         }
 
         public void SendText(string original, string translated)

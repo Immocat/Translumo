@@ -27,10 +27,9 @@ namespace Translumo.Translation.AiTutor
             new(2027, 10, 1), new(2027, 10, 2), new(2027, 10, 3)
         ];
 
-        internal static string FormatFooter(JsonElement response, DateTimeOffset requestStarted)
+        internal static string FormatFooter(JsonElement usage, DateTimeOffset requestStarted)
         {
-            if (!response.TryGetProperty("usage", out var usage) ||
-                !TryReadCount(usage, "completion_tokens", out var output) ||
+            if (!TryReadCount(usage, "completion_tokens", out var output) ||
                 !TryReadPromptCounts(usage, out var cacheHit, out var cacheMiss))
             {
                 return "DeepSeek 费用未知（缺少完整的 token 用量）";

@@ -28,8 +28,8 @@ namespace Translumo.Translation.AiTutor
             _http = http;
         }
 
-        public async Task<AiTutorAnswer> ExplainAsync(AiTutorProfile profile, string captureMessage, int maxCompletionTokens,
-            CancellationToken cancellationToken)
+        public async Task<AiTutorAnswer> StreamAsync(AiTutorProfile profile, string captureMessage, int maxCompletionTokens,
+            Action<string> onDelta, CancellationToken cancellationToken)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -45,8 +45,9 @@ namespace Translumo.Translation.AiTutor
 
                 using var request = new HttpRequestMessage(HttpMethod.Post, profile.Endpoint);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
                 var isDeepSeek = profile.Choice == AiTutorModel.DeepSeekFlash;
-                request.Content = JsonContent.Create(new Dictionary<string, object>
+                var payload = new Dictionary<string, object>
                 {
                     ["model"] = profile.Model,
                     ["messages"] = new[]
@@ -54,10 +55,15 @@ namespace Translumo.Translation.AiTutor
                         new { role = "system", content = AiTutorPrompt.SystemMessage },
                         new { role = "user", content = captureMessage }
                     },
-                    ["stream"] = false,
+                    ["stream"] = true,
                     ["thinking"] = new { type = "disabled" },
                     [isDeepSeek ? "max_tokens" : "max_completion_tokens"] = maxCompletionTokens
-                });
+                };
+                if (isDeepSeek)
+                {
+                    payload["stream_options"] = new { include_usage = true };
+                }
+                request.Content = JsonContent.Create(payload);
 
                 var requestStarted = DateTimeOffset.UtcNow;
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
@@ -78,17 +84,8 @@ namespace Translumo.Translation.AiTutor
                 }
 
                 await using var body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-                using var json = await JsonDocument.ParseAsync(body, cancellationToken: token).ConfigureAwait(false);
-                var root = json.RootElement;
-                if (root.ValueKind == JsonValueKind.Object &&
-                    root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array &&
-                    choices.GetArrayLength() > 0 && choices[0].ValueKind == JsonValueKind.Object)
-                {
-                    var markdown = ReadAnswer(choices[0]);
-                    return new AiTutorAnswer(markdown, isDeepSeek ? DeepSeekCost.FormatFooter(root, requestStarted) : null);
-                }
-
-                throw new AiTutorException("AI Tutor returned no explanation. Try a new capture.");
+                var (markdown, usage) = await AiTutorStreamReader.ReadAsync(body, onDelta, token).ConfigureAwait(false);
+                return new AiTutorAnswer(markdown, isDeepSeek ? DeepSeekCost.FormatFooter(usage, requestStarted) : null);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -104,26 +101,8 @@ namespace Translumo.Translation.AiTutor
             }
             catch (JsonException)
             {
-                throw new AiTutorException("AI Tutor received an invalid JSON response.");
+                throw new AiTutorException("AI Tutor received an invalid stream response.");
             }
-        }
-
-        private static string ReadAnswer(JsonElement choice)
-        {
-            if (choice.TryGetProperty("finish_reason", out var finishReason) &&
-                finishReason.ValueKind == JsonValueKind.String && finishReason.GetString() == "length")
-            {
-                throw new AiTutorException("AI Tutor reached its response limit. Try selecting a smaller region.");
-            }
-
-            if (choice.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.Object &&
-                    message.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String &&
-                    !string.IsNullOrWhiteSpace(content.GetString()))
-            {
-                return content.GetString();
-            }
-
-            throw new AiTutorException("AI Tutor returned no explanation. Try a new capture.");
         }
 
         public void Dispose() => _http.Dispose();

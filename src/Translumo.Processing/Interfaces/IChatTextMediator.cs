@@ -14,7 +14,11 @@ namespace Translumo.Processing.Interfaces
 
         void SendTutorReply(string markdown, string footer);
 
+        void UpdateTutorReply(TutorReplyUpdate update);
+
         // New: send original + translated
         void SendText(string original, string translated);
     }
+
+    public sealed record TutorReplyUpdate(System.Guid Id, string Markdown, bool IsFirst, string Footer = null);
 }

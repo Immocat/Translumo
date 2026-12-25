@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -47,7 +48,8 @@ namespace Translumo.Processing
         private readonly object _tutorLock = new object();
         private readonly LimitedDictionary<(AiTutorModel Choice, Uri Endpoint, string Model, string PromptVersion, string Capture), AiTutorAnswer>
             _tutorCache = new(20, null);
-        private CancellationTokenSource _tutorRequest;
+        private TutorRequest _tutorRequest;
+        private const int TutorRenderIntervalMs = 80;
 
         private ITTSEngine _ttsEngine;
         private volatile IOCREngine[] _engines;
@@ -123,8 +125,8 @@ namespace Translumo.Processing
             {
                 lock (_tutorLock)
                 {
-                    _tutorRequest?.Cancel();
-                    var request = _tutorRequest = new CancellationTokenSource();
+                    CancelTutorRequest();
+                    var request = _tutorRequest = new TutorRequest();
                     var choice = _translationConfiguration.TutorModel;
                     _ = Task.Run(() => ExplainOnceAsync(captureArea, choice, request));
                 }
@@ -436,9 +438,9 @@ namespace Translumo.Processing
             return _onceTimeCapturer.CaptureScreen(captureArea);
         }
 
-        private async Task ExplainOnceAsync(RectangleF captureArea, AiTutorModel choice, CancellationTokenSource request)
+        private async Task ExplainOnceAsync(RectangleF captureArea, AiTutorModel choice, TutorRequest request)
         {
-            var token = request.Token;
+            var token = request.Cancellation.Token;
             try
             {
                 WindowsOcrLine[] lines;
@@ -501,16 +503,17 @@ namespace Translumo.Processing
 
                 var captureChars = (int)lines.Sum(line => (long)line.Text.Length);
                 timer.Restart();
-                var answer = await _tutorClient.ExplainAsync(profile, capture,
-                    AiTutorTokenBudget.ForCaptureChars(captureChars), token).ConfigureAwait(false);
-                _logger.LogInformation("AI Tutor capture and OCR took {OcrMs} ms. API took {ApiMs} ms.",
-                    ocrMs, timer.ElapsedMilliseconds);
+                var answer = await _tutorClient.StreamAsync(profile, capture, AiTutorTokenBudget.ForCaptureChars(captureChars),
+                    delta => PublishTutorDelta(request, delta, timer.ElapsedMilliseconds), token).ConfigureAwait(false);
+                _logger.LogInformation("AI Tutor capture and OCR took {OcrMs} ms. API first text took {FirstTextMs} ms and completed in {ApiMs} ms.",
+                    ocrMs, request.FirstTextMs, timer.ElapsedMilliseconds);
                 lock (_tutorLock)
                 {
                     if (IsCurrentTutorRequest(request))
                     {
                         _tutorCache[key] = answer;
-                        _chatTextMediator.SendTutorReply(answer.Markdown, answer.CostFooter);
+                        ShowTutorReply(request, answer.Markdown, answer.CostFooter);
+                        _tutorRequest = null;
                     }
                 }
             }
@@ -521,12 +524,12 @@ namespace Translumo.Processing
             catch (AiTutorException ex)
             {
                 _logger.LogWarning("AI Tutor request failed: {Reason}", ex.Message);
-                PublishTutorMessage(request, ex.Message, TextTypes.Error);
+                FailTutorRequest(request, ex.Message);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning("AI Tutor capture failed: {ExceptionType}", ex.GetType().Name);
-                PublishTutorMessage(request, "AI Tutor could not process the capture. Try again.", TextTypes.Error);
+                FailTutorRequest(request, "AI Tutor could not process the capture. Try again.");
             }
             finally
             {
@@ -536,17 +539,46 @@ namespace Translumo.Processing
                     {
                         _tutorRequest = null;
                     }
-                    request.Dispose();
+                    request.Cancellation.Dispose();
                 }
             }
         }
 
-        private bool IsCurrentTutorRequest(CancellationTokenSource request)
+        private bool IsCurrentTutorRequest(TutorRequest request)
         {
-            return ReferenceEquals(_tutorRequest, request) && !request.IsCancellationRequested;
+            return ReferenceEquals(_tutorRequest, request);
         }
 
-        private void PublishTutorMessage(CancellationTokenSource request, string message, TextTypes type)
+        private void PublishTutorDelta(TutorRequest request, string delta, long elapsedMs)
+        {
+            lock (_tutorLock)
+            {
+                if (!IsCurrentTutorRequest(request))
+                {
+                    return;
+                }
+
+                request.Markdown.Append(delta);
+                if (!string.IsNullOrWhiteSpace(delta))
+                {
+                    request.FirstTextMs ??= elapsedMs;
+                }
+                if (request.FirstTextMs.HasValue && elapsedMs >= request.NextRenderMs)
+                {
+                    ShowTutorReply(request, request.Markdown.ToString());
+                    request.NextRenderMs = elapsedMs + TutorRenderIntervalMs;
+                }
+            }
+        }
+
+        // Called with _tutorLock held so updates and cancellation reach the dispatcher in order.
+        private void ShowTutorReply(TutorRequest request, string markdown, string footer = null)
+        {
+            _chatTextMediator.UpdateTutorReply(new TutorReplyUpdate(request.Id, markdown, !request.ReplyStarted, footer));
+            request.ReplyStarted = true;
+        }
+
+        private void PublishTutorMessage(TutorRequest request, string message, TextTypes type)
         {
             lock (_tutorLock)
             {
@@ -557,12 +589,54 @@ namespace Translumo.Processing
             }
         }
 
+        private void FailTutorRequest(TutorRequest request, string message)
+        {
+            lock (_tutorLock)
+            {
+                if (!IsCurrentTutorRequest(request))
+                {
+                    return;
+                }
+
+                if (request.ReplyStarted)
+                {
+                    ShowTutorReply(request, request.Markdown.ToString(), $"生成中断 · {message}");
+                }
+                else
+                {
+                    _chatTextMediator.SendText(message, TextTypes.Error);
+                }
+                _tutorRequest = null;
+            }
+        }
+
         private void CancelTutorRequest()
         {
             lock (_tutorLock)
             {
-                _tutorRequest?.Cancel();
+                var request = _tutorRequest;
+                if (request == null)
+                {
+                    return;
+                }
+
+                _tutorRequest = null;
+                request.Cancellation.Cancel();
+                if (request.ReplyStarted)
+                {
+                    ShowTutorReply(request, request.Markdown.ToString(), "生成已取消");
+                }
             }
+        }
+
+        private sealed class TutorRequest
+        {
+            public Guid Id { get; } = Guid.NewGuid();
+            public CancellationTokenSource Cancellation { get; } = new();
+            public StringBuilder Markdown { get; } = new();
+            public bool ReplyStarted { get; set; }
+            public long? FirstTextMs { get; set; }
+            public long NextRenderMs { get; set; }
         }
 
         private async Task TranslateTextAsync(string text, Guid iterationId)
