@@ -41,6 +41,18 @@ namespace Translumo.Translation.Configuration
             set => SetProperty(ref _useAiTutorForOneShot, value);
         }
 
+        public bool UseAiTutorForContinuousCapture
+        {
+            get => _useAiTutorForContinuousCapture;
+            set => SetProperty(ref _useAiTutorForContinuousCapture, value);
+        }
+
+        public Languages[] AutomaticTutorTargetLanguages
+        {
+            get => _automaticTutorTargetLanguages;
+            set => SetProperty(ref _automaticTutorTargetLanguages, value ?? []);
+        }
+
         public AiTutorModel TutorModel
         {
             get => _tutorModel;
@@ -87,6 +99,8 @@ namespace Translumo.Translation.Configuration
         private Languages _translateFromLang;
         private Languages[] _ocrSourceLanguages;
         private bool _useAiTutorForOneShot;
+        private bool _useAiTutorForContinuousCapture;
+        private Languages[] _automaticTutorTargetLanguages = [Languages.Japanese, Languages.French, Languages.Spanish];
         private AiTutorModel _tutorModel = AiTutorModel.MiniMaxMPlan;
         private Languages _translateToLang;
         private Translators _translator;

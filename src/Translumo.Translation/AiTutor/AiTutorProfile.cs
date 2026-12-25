@@ -65,5 +65,11 @@ namespace Translumo.Translation.AiTutor
         private static string ReadSetting(string name) => Environment.GetEnvironmentVariable(name)?.Trim();
     }
 
-    public sealed class AiTutorException(string message) : Exception(message);
+    public sealed class AiTutorException(string message, bool retryable = false, bool blocksProvider = false,
+        TimeSpan? retryAfter = null) : Exception(message)
+    {
+        public bool Retryable { get; } = retryable;
+        public bool BlocksProvider { get; } = blocksProvider;
+        public TimeSpan? RetryAfter { get; } = retryAfter;
+    }
 }

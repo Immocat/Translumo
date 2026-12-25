@@ -7,7 +7,7 @@ The manual tutor streams replies from MiniMax M Plan and direct DeepSeek. 原文
 ## Code path
 
 1. The **Use AI Tutor for one-shot captures** checkbox persists in [TranslationConfiguration](../src/Translumo.Translation/Configuration/TranslationConfiguration.cs). An unset checkbox uses ordinary translation. Windows OCR must be enabled for the checkbox to appear.
-2. [ProcessOnce][one-shot] routes tutor captures to [ExplainOnceAsync][explain-once]. It updates the OCR preview, skips empty captures, and appends the recognized text to the chat panel immediately as a `## 原文` Markdown entry. The first visible reply text adds a new section without a placeholder. [AiTutorPrompt](../src/Translumo.Translation/AiTutor/AiTutorPrompt.cs) includes the selected OCR languages and ordered source-language hints, and asks for concise Markdown that starts at `## 中文翻译`. Continuous capture uses ordinary translation.
+2. [ProcessOnce][one-shot] routes manual tutor captures to [ExplainCaptureAsync][explain-capture]. It updates the OCR preview, skips empty captures, and appends the recognized text to chat immediately as a `## 原文` Markdown entry. The first answer text opens one Markdown section. [AiTutorPrompt](../src/Translumo.Translation/AiTutor/AiTutorPrompt.cs) includes the OCR language context and ordered lines, and asks for a Chinese-first explanation. Automatic tutoring uses the same client and renderer.
 3. The [client][tutor-client] sends an OpenAI-compatible streaming request with a local bearer key, a reusable HTTP connection, and a 30-second timeout. [AiTutorStreamReader](../src/Translumo.Translation/AiTutor/AiTutorStreamReader.cs) reads SSE, forwards answer text, and collects usage. The processing service caches only nonempty replies that reach a normal stop and `[DONE]`. A newer one-shot capture or model change cancels the active request. Interrupted partial replies stay visible with a status footer and can be retried with another capture.
 4. The chat mediator sends updates to the WPF dispatcher with a reply ID. The [native renderer][renderer] refreshes one Markdown section in place at most once every 80 ms while chunks arrive, then displays the full reply at completion. Remote links and image labels are inert text. If the chat is cleared while a stream is active, updates to the removed section are discarded.
 5. The Settings hotkey defaults to **Ctrl+Alt+G** in [HotKeysConfiguration](../src/Translumo/HotKeys/HotKeysConfiguration.cs). Alt+G collided with Chrome and other apps, so a saved `Alt+G` binding is migrated to Ctrl+Alt+G once, guarded by `SettingsHotKeyMigrated`. The chat help text and the Hotkeys tab read the configured binding.
@@ -60,6 +60,20 @@ Release built successfully. Checks covered Beijing time boundaries, statutory ho
 ### Windows OCR language filtering
 
 Windows OCR recognizers are not language detectors: the Japanese, French, and Spanish recognizers all transcribe English text. After recognition, the app keeps only lines that are plausible for the recognizer that produced them. Japanese requires kana or Han characters, Chinese requires Han, Korean requires Hangul, and Russian requires Cyrillic, so a Latin-only line from those recognizers is dropped. English, French, and Spanish share a script and are separated only when a line carries clues for another language and none for its own; lines without distinguishing clues, such as isolated names or digits, still pass. Japanese and Chinese lines also have the spaces that Windows OCR inserts between glyphs removed.
+
+## Automatic tutor mode
+
+In **Settings → Languages**, enable **Use AI Tutor for continuous capture**, choose its target languages separately from the Windows OCR languages, and select a tutor model. The mode defaults off. The initial targets are Japanese, French, and Spanish. A target also needs to be enabled and installed in Windows OCR. Use **Alt+S** to select a region and the continuous hotkey (**~** by default) to start and stop.
+
+[WindowsTutorTextFilter](../src/Translumo.OCR/WindowsOCR/WindowsTutorTextFilter.cs) evaluates blocks locally using script and vocabulary clues. It drops common UI labels, URL-only lines, numbers and times, and ambiguous isolated text. Nearby lines can form a block, including plausible continuations and exercise choices. Ambiguous short French or Spanish text and shared Han text may need a one-shot capture. The preview shows all merged OCR lines. **原文** in chat shows the accepted block passed to the tutor.
+
+[AutomaticTutorSession](../src/Translumo.Processing/TextProcessing/AutomaticTutorSession.cs) waits for two observations, normalizes character width and spacing, and tolerates up to two edits in longer blocks with the same numbers. An unchanged block stays settled while visible. A returning block can replay the completed in-memory result. Requests start at least one second apart. The loop cancels a replaced stream once different text is stable. Temporary failures use bounded retries and honor the provider's retry delay. Authentication or account errors pause automatic calls until capture restarts or tutor settings change.
+
+Filtering runs after Windows OCR merges its recognition passes. The target set is the intersection of the enabled automatic targets and the selected, installed OCR languages. Each accepted block carries its inferred language and original text. Comparison uses normalized text and language, so changes to discarded lines never trigger a request. The auto cache uses the normalized block, its language, the provider, endpoint, model, and prompt version. Only completed answers are cached. In an A → B → A sequence, A can replay with a ¥0 DeepSeek footer while its answer remains cached.
+
+For a desktop smoke test, put a French sentence, an English sentence, and a clock or menu label in the same region. Select French as the only automatic target. Check that chat shows only French under **原文** and that a paused scene produces one reply. Show a second stable sentence, then return to the first and check for cache replay. For direct DeepSeek, a completed response includes an RMB estimate and a cache replay shows ¥0.
+
+A synthetic Windows OCR fixture found four lines and accepted only the French sentence. Local checks covered ambiguous text, a nearby exercise option, two-frame stability, replacement, paused deduplication, cache identity, and retry limits. The accepted synthetic line streamed successfully over direct DeepSeek with an RMB footer. First text took 1.98 seconds and the full response took 2.70 seconds. The maintainer also verified automatic mode with direct DeepSeek in the Release desktop app. Live MiniMax verification remains pending.
 
 ## Offline desktop smoke test
 
@@ -127,15 +141,16 @@ Offline fixtures against the Release client passed for both providers. They exer
 - `9ac4c93` Immediate 原文 entry. `AiTutorPrompt.CreateSourceMarkdown` builds `## 原文` plus OCR lines escaped for Markdown (punctuation and leading list markers) joined by two-space hard breaks. `ExplainOnceAsync` sends it as `TutorMarkdown` right after recognition, before the cache check; the cached or live reply is appended after it. The `AI Tutor is preparing an explanation…` placeholder line was removed. Markdown output was checked with a temporary console harness; the desktop flow still needs a visual pass.
 - `070d254` Added direct DeepSeek Flash and the small RMB cost footer using mainland pricing and Beijing request time. The maintainer verified the cost line in Release.
 - `ec6b6ca` Added streaming for both providers. The chat updates one reply in place and marks partial replies on cancellation or failure. DeepSeek cost uses the streamed token counts at completion. The maintainer tested the streaming Release, and the client checks are recorded under [Live provider verification](#live-provider-verification).
+- Automatic tutor mode added separate target language settings, local block selection, repeated-text suppression, and bounded retries. See [Automatic tutor mode](#automatic-tutor-mode) for the Windows OCR and direct DeepSeek checks.
 
 ### Open items
 
 - Verify live mainland MiniMax streaming on a connection that reaches its API. The targeted desktop checks for overlapping captures and cache replay are listed in the smoke test.
-- Automatic mode and relevance filtering (stage 4), provider/model/mode settings UI with DPAPI storage (stage 5), and Google translation latency remain open.
+- Tune automatic filtering against short subtitles and mixed-language scenes. Provider settings with DPAPI storage (stage 5) and Google translation latency remain open.
 - The prompt currently has no 原文 section, so the reply is not a standalone document without the chat's 原文 entry.
 
 [one-shot]: ../src/Translumo.Processing/TranslationProcessingService.cs#L116
-[explain-once]: ../src/Translumo.Processing/TranslationProcessingService.cs#L441
+[explain-capture]: ../src/Translumo.Processing/TranslationProcessingService.cs
 [tutor-client]: ../src/Translumo.Translation/AiTutor/AiTutorClient.cs#L13
 [renderer]: ../src/Translumo/MVVM/Views/MarkdownChatRenderer.cs#L12
 

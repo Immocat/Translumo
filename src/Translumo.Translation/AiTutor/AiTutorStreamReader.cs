@@ -80,7 +80,7 @@ namespace Translumo.Translation.AiTutor
                 }
             }
 
-            throw new AiTutorException("AI Tutor's response ended before completion. Try a new capture.");
+            throw new AiTutorException("AI Tutor's response ended before completion. Try a new capture.", retryable: true);
         }
 
         private static (string Markdown, JsonElement Usage) Finish(string markdown, string reason, JsonElement usage)

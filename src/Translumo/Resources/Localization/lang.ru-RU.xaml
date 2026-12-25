@@ -30,6 +30,9 @@
     <system:String x:Key="Str.LangSettings.OcrSourceLanguages">Языки Windows OCR</system:String>
     <system:String x:Key="Str.LangSettings.AiTutorForOneShot">ИИ-репетитор для разовых снимков</system:String>
     <system:String x:Key="Str.LangSettings.TutorModel">Модель репетитора</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutor">Использовать ИИ-репетитора при непрерывном захвате</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutorTargets">Языки автоматического ИИ-репетитора</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutorTargetHelp">Включите эти языки также в списке Windows OCR выше. Используйте горячую клавишу непрерывного захвата для запуска и остановки.</system:String>
     <system:String x:Key="Str.LangSettings.TutorMiniMax">MiniMax M Plan (Китай)</system:String>
     <system:String x:Key="Str.LangSettings.TutorDeepSeek">DeepSeek Flash (прямой API)</system:String>
     <system:String x:Key="Str.LangSettings.TranslationLang">Язык перевода</system:String>

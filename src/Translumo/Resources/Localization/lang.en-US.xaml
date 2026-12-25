@@ -30,6 +30,9 @@
     <system:String x:Key="Str.LangSettings.OcrSourceLanguages">Windows OCR languages</system:String>
     <system:String x:Key="Str.LangSettings.AiTutorForOneShot">Use AI Tutor for one-shot captures</system:String>
     <system:String x:Key="Str.LangSettings.TutorModel">Tutor model</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutor">Use AI Tutor for continuous capture</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutorTargets">Automatic tutor target languages</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutorTargetHelp">Also enable these languages in Windows OCR above. Start and stop with the continuous capture hotkey.</system:String>
     <system:String x:Key="Str.LangSettings.TutorMiniMax">MiniMax M Plan (China)</system:String>
     <system:String x:Key="Str.LangSettings.TutorDeepSeek">DeepSeek Flash (direct API)</system:String>
     <system:String x:Key="Str.LangSettings.TranslationLang">Translation language</system:String>

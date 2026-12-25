@@ -35,13 +35,15 @@ namespace Translumo.Translation.AiTutor
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var token = timeout.Token;
 
+            var readingKey = true;
             try
             {
                 var key = (await File.ReadAllTextAsync(profile.KeyFile, token).ConfigureAwait(false)).Trim();
                 if (key.Length == 0 || key.AsSpan().ContainsAny(" \t\r\n"))
                 {
-                    throw new AiTutorException("The AI Tutor key file must contain one API key.");
+                    throw new AiTutorException("The AI Tutor key file must contain one API key.", blocksProvider: true);
                 }
+                readingKey = false;
 
                 using var request = new HttpRequestMessage(HttpMethod.Post, profile.Endpoint);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -70,7 +72,9 @@ namespace Translumo.Translation.AiTutor
                     .ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new AiTutorException(response.StatusCode switch
+                    var status = response.StatusCode;
+                    var retryAfter = response.Headers.RetryAfter;
+                    throw new AiTutorException(status switch
                     {
                         HttpStatusCode.Unauthorized when isDeepSeek =>
                             "DeepSeek authentication failed. Check the direct DeepSeek API key.",
@@ -79,8 +83,11 @@ namespace Translumo.Translation.AiTutor
                         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
                             "AI Tutor authentication failed. Check the key, endpoint, and model access.",
                         HttpStatusCode.TooManyRequests => "AI Tutor was rate-limited. Try a new capture shortly.",
-                        _ => $"AI Tutor returned HTTP {(int)response.StatusCode}."
-                    });
+                        _ => $"AI Tutor returned HTTP {(int)status}."
+                    }, retryable: status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests || (int)status >= 500,
+                        blocksProvider: status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or
+                            HttpStatusCode.PaymentRequired or HttpStatusCode.Forbidden or HttpStatusCode.NotFound,
+                        retryAfter: retryAfter?.Delta ?? retryAfter?.Date - DateTimeOffset.UtcNow);
                 }
 
                 await using var body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -89,15 +96,17 @@ namespace Translumo.Translation.AiTutor
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new AiTutorException("AI Tutor timed out after 30 seconds. Try a new capture.");
+                throw new AiTutorException("AI Tutor timed out after 30 seconds. Try a new capture.", retryable: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                throw new AiTutorException("AI Tutor could not read the local key file or API response.");
+                throw readingKey
+                    ? new AiTutorException("AI Tutor could not read the local key file.", blocksProvider: true)
+                    : new AiTutorException("AI Tutor could not read the API response.", retryable: true);
             }
             catch (HttpRequestException)
             {
-                throw new AiTutorException("AI Tutor could not reach the API. Check the connection and base URL.");
+                throw new AiTutorException("AI Tutor could not reach the API. Check the connection and base URL.", retryable: true);
             }
             catch (JsonException)
             {

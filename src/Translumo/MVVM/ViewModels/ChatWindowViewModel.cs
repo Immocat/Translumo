@@ -11,6 +11,7 @@ using Translumo.Infrastructure.Constants;
 using Translumo.MVVM.Models;
 using Translumo.Processing.Interfaces;
 using Translumo.Services;
+using Translumo.Translation.Configuration;
 using Translumo.Update;
 using Translumo.Utils;
 using RelayCommand = Microsoft.Toolkit.Mvvm.Input.RelayCommand;
@@ -38,9 +39,11 @@ namespace Translumo.MVVM.ViewModels
         private readonly ILogger _logger;
         private readonly HotKeysServiceManager _hotKeysServiceManager;
         private readonly UpdateManager _updateManager;
+        private readonly TranslationConfiguration _translationConfiguration;
 
         public ChatWindowViewModel(ChatWindowModel model, HotKeysServiceManager hotKeysManager, ChatUITextMediator chatTextMediator, UpdateManager updateManager, 
-            DialogService dialogService, IServiceProvider serviceProvider, ILogger<ChatWindowViewModel> logger)
+            DialogService dialogService, IServiceProvider serviceProvider, ILogger<ChatWindowViewModel> logger,
+            TranslationConfiguration translationConfiguration)
         {
             this.Model = model;
             this._logger = logger;
@@ -48,6 +51,7 @@ namespace Translumo.MVVM.ViewModels
             this._serviceProvider = serviceProvider;
             this._hotKeysServiceManager = hotKeysManager;
             this._updateManager = updateManager;
+            this._translationConfiguration = translationConfiguration;
 
             hotKeysManager.SelectAreaKeyPressed += HotKeysManagerOnSelectAreaKeyPressed;
             hotKeysManager.TranslationStateKeyPressed += HotKeysManagerOnTranslationStateKeyPressed;
@@ -160,7 +164,10 @@ namespace Translumo.MVVM.ViewModels
             ChatWindowIsVisible = !ChatWindowIsVisible;
             if (ChatWindowIsVisible)
             {
-                Model.StartTranslation();
+                if (!_translationConfiguration.UseAiTutorForContinuousCapture)
+                {
+                    Model.StartTranslation();
+                }
             }
             else
             {

@@ -39,7 +39,8 @@
             <ColumnDefinition Width="475" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
-        <StackPanel Grid.Column="0">
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+        <StackPanel>
             <StackPanel.Resources>
                 <Style TargetType="{x:Type StackPanel}">
                     <Setter Property="Margin" Value="0,0,0,20" />
@@ -70,9 +71,37 @@
                     Margin="0,8,0,0"
                     Content="{DynamicResource Str.LangSettings.AiTutorForOneShot}"
                     IsChecked="{Binding UseAiTutorForOneShot, Mode=TwoWay}" />
+                <CheckBox
+                    Margin="0,8,0,0"
+                    Content="{DynamicResource Str.LangSettings.AutomaticTutor}"
+                    IsChecked="{Binding UseAiTutorForContinuousCapture, Mode=TwoWay}" />
+                <StackPanel
+                    Margin="0,8,0,0"
+                    Visibility="{Binding UseAiTutorForContinuousCapture, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Label Padding="0,0,0,6" Content="{DynamicResource Str.LangSettings.AutomaticTutorTargets}" />
+                    <ItemsControl ItemsSource="{Binding AutomaticTutorLanguageOptions}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <CheckBox
+                                    MinWidth="108"
+                                    Margin="0,0,8,5"
+                                    Content="{Binding Language.DisplayName}"
+                                    IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock
+                        TextWrapping="Wrap"
+                        Text="{DynamicResource Str.LangSettings.AutomaticTutorTargetHelp}" />
+                </StackPanel>
                 <DockPanel
                     Margin="0,8,0,0"
-                    Visibility="{Binding UseAiTutorForOneShot, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    Visibility="{Binding ShowTutorModel, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Label
                         Padding="0,0,12,0"
                         Content="{DynamicResource Str.LangSettings.TutorModel}"
@@ -195,5 +224,6 @@
                     Style="{StaticResource ControlCaptionLabel}" />
             </StackPanel>
         </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

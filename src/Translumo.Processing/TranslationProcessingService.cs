@@ -49,6 +49,8 @@ namespace Translumo.Processing
         private readonly LimitedDictionary<(AiTutorModel Choice, Uri Endpoint, string Model, string PromptVersion, string Capture), AiTutorAnswer>
             _tutorCache = new(20, null);
         private TutorRequest _tutorRequest;
+        private AutomaticTutorSession _automaticTutor;
+        private Task _automaticTutorWork;
         private const int TutorRenderIntervalMs = 80;
 
         private ITTSEngine _ttsEngine;
@@ -101,6 +103,16 @@ namespace Translumo.Processing
                 return;
             }
 
+            var automatic = _translationConfiguration.UseAiTutorForContinuousCapture;
+            var windowsOcr = _windowsOcr;
+            if (automatic && (windowsOcr == null ||
+                !windowsOcr.Recognizer.AvailableLanguages.Intersect(_translationConfiguration.AutomaticTutorTargetLanguages)
+                    .Any(WindowsTutorTextFilter.Supports)))
+            {
+                _chatTextMediator.SendText("Automatic AI Tutor needs at least one target language enabled and installed in Windows OCR.",
+                    TextTypes.Info);
+                return;
+            }
             if (!CanProcess())
             {
                 return;
@@ -108,9 +120,10 @@ namespace Translumo.Processing
 
             _lastTranslatedTextTicks = DateTime.UtcNow.Ticks;
             _ctSource = new CancellationTokenSource();
-            Task.Factory.StartNew(() => TranslateInternal(_ctSource.Token));
+            var token = _ctSource.Token;
+            Task.Factory.StartNew(() => TranslateInternal(token));
 
-            _chatTextMediator.SendText("Translation started", TextTypes.Info);
+            _chatTextMediator.SendText(automatic ? "Automatic AI Tutor started" : "Translation started", TextTypes.Info);
         }
 
         public void ProcessOnce(RectangleF captureArea)
@@ -128,7 +141,7 @@ namespace Translumo.Processing
                     CancelTutorRequest();
                     var request = _tutorRequest = new TutorRequest();
                     var choice = _translationConfiguration.TutorModel;
-                    _ = Task.Run(() => ExplainOnceAsync(captureArea, choice, request));
+                    _ = Task.Run(() => ExplainCaptureAsync(captureArea, choice, request));
                 }
                 return;
             }
@@ -138,9 +151,11 @@ namespace Translumo.Processing
 
         public void StopProcessing()
         {
-            _ctSource.Cancel();
+            _ctSource?.Cancel();
+            ResetAutomaticTutor();
 
-            _chatTextMediator.SendText("Translation finished", TextTypes.Info);
+            _chatTextMediator.SendText(_translationConfiguration.UseAiTutorForContinuousCapture ?
+                "Automatic AI Tutor stopped" : "Translation finished", TextTypes.Info);
         }
 
         private void TranslateInternal(CancellationToken cancellationToken)
@@ -225,13 +240,20 @@ namespace Translumo.Processing
                     lock (_obj)
                     {
                         var windowsOcr = _windowsOcr;
+                        var automatic = _translationConfiguration.UseAiTutorForContinuousCapture;
+                        if (automatic && windowsOcr == null)
+                        {
+                            lastIterationType = IterationType.Full;
+                            continue;
+                        }
                         if (windowsOcr == null ? !EnginesEnsureActual() : windowsOcr.Recognizer.AvailableLanguages.Count == 0)
                         {
                             lastIterationType = IterationType.Short;
                             continue;
                         }
 
-                        if (Interlocked.Read(ref _lastTranslatedTextTicks) < DateTime.UtcNow.AddMilliseconds(clearTextDelayMs).Ticks
+                        if (!automatic &&
+                            Interlocked.Read(ref _lastTranslatedTextTicks) < DateTime.UtcNow.AddMilliseconds(clearTextDelayMs).Ticks
                             && !cancellationToken.IsCancellationRequested)
                         {
                             _chatTextMediator.ClearTexts();
@@ -257,6 +279,11 @@ namespace Translumo.Processing
                             var lines = windowsOcr.Recognizer.Recognize(screenshot, cancellationToken);
                             var original = ShowWindowsOcrText(lines);
                             lastIterationType = IterationType.Full;
+                            if (automatic)
+                            {
+                                ObserveAutomaticTutor(windowsOcr, lines, cancellationToken);
+                                continue;
+                            }
                             WindowsOcrTranslationCache.FrameKey? frame = lines.Length == 0
                                 ? null
                                 : GetWindowsFrameKey(lines, original);
@@ -438,37 +465,98 @@ namespace Translumo.Processing
             return _onceTimeCapturer.CaptureScreen(captureArea);
         }
 
-        private async Task ExplainOnceAsync(RectangleF captureArea, AiTutorModel choice, TutorRequest request)
+        private void ObserveAutomaticTutor(WindowsOcrSession windowsOcr, WindowsOcrLine[] lines, CancellationToken token)
+        {
+            lock (_tutorLock)
+            {
+                if (token.IsCancellationRequested || !_translationConfiguration.UseAiTutorForContinuousCapture)
+                {
+                    return;
+                }
+
+                var session = _automaticTutor;
+                if (session == null || session.CaptureToken != token)
+                {
+                    session = _automaticTutor = new AutomaticTutorSession(token);
+                }
+                var targets = windowsOcr.Recognizer.AvailableLanguages
+                    .Intersect(_translationConfiguration.AutomaticTutorTargetLanguages)
+                    .Where(WindowsTutorTextFilter.Supports)
+                    .ToHashSet();
+                session.Observe(WindowsTutorTextFilter.SelectBlocks(lines, targets));
+                if (_tutorRequest?.AutomaticBlock is { } active && session.WasReplaced(active))
+                {
+                    CancelTutorRequest();
+                }
+
+                var now = Environment.TickCount64;
+                if (_tutorRequest != null || _automaticTutorWork is { IsCompleted: false } ||
+                    session.Next(now) is not { } block)
+                {
+                    return;
+                }
+                var request = _tutorRequest = new TutorRequest { AutomaticSession = session, AutomaticBlock = block };
+                var accepted = block.Lines;
+                var choice = _translationConfiguration.TutorModel;
+                session.Started(now);
+                _automaticTutorWork = Task.Run(() => ExplainCaptureAsync(default, choice, request, accepted));
+            }
+        }
+
+        private void ResetAutomaticTutor()
+        {
+            lock (_tutorLock)
+            {
+                _automaticTutor = null;
+                if (_tutorRequest?.AutomaticSession != null)
+                {
+                    CancelTutorRequest();
+                }
+            }
+        }
+
+        private async Task ExplainCaptureAsync(RectangleF captureArea, AiTutorModel choice, TutorRequest request,
+            WindowsOcrLine[] accepted = null)
         {
             var token = request.Cancellation.Token;
             try
             {
-                WindowsOcrLine[] lines;
+                var lines = accepted;
                 IReadOnlyList<Languages> selectedLanguages;
                 var timer = Stopwatch.StartNew();
-                lock (_obj)
+                if (accepted == null)
                 {
-                    token.ThrowIfCancellationRequested();
-                    var windowsOcr = _windowsOcr;
-                    if (windowsOcr == null)
+                    lock (_obj)
                     {
-                        return;
-                    }
-                    selectedLanguages = windowsOcr.Recognizer.AvailableLanguages;
-                    lines = windowsOcr.Recognizer.Recognize(CaptureOnce(captureArea), token);
-                    lock (_tutorLock)
-                    {
-                        if (!IsCurrentTutorRequest(request))
+                        token.ThrowIfCancellationRequested();
+                        var windowsOcr = _windowsOcr;
+                        if (windowsOcr == null)
                         {
                             return;
                         }
+                        selectedLanguages = windowsOcr.Recognizer.AvailableLanguages;
+                        lines = windowsOcr.Recognizer.Recognize(CaptureOnce(captureArea), token);
+                    }
+                }
+                else
+                {
+                    selectedLanguages = [request.AutomaticBlock.Language];
+                }
+                lock (_tutorLock)
+                {
+                    if (!IsCurrentTutorRequest(request))
+                    {
+                        return;
+                    }
+                    if (accepted == null)
+                    {
                         ShowWindowsOcrText(lines);
-                        if (lines.Length > 0)
-                        {
-                            _chatTextMediator.SendText(
-                                AiTutorPrompt.CreateSourceMarkdown(lines.Select(line => line.Text)),
-                                TextTypes.TutorMarkdown);
-                        }
+                    }
+                    if (lines.Length > 0 && request.AutomaticBlock?.Failures is null or 0)
+                    {
+                        _chatTextMediator.SendText(
+                            AiTutorPrompt.CreateSourceMarkdown(lines.Select(line => line.Text)),
+                            TextTypes.TutorMarkdown);
                     }
                 }
 
@@ -484,10 +572,19 @@ namespace Translumo.Processing
                     throw new AiTutorException("The capture is too large for AI Tutor. Select a smaller region.");
                 }
 
-                var profile = AiTutorProfile.Load(choice);
+                AiTutorProfile profile;
+                try
+                {
+                    profile = AiTutorProfile.Load(choice);
+                }
+                catch (AiTutorException ex)
+                {
+                    throw new AiTutorException(ex.Message, blocksProvider: true);
+                }
                 var capture = AiTutorPrompt.CreateCaptureMessage(lines.Select(line => (line.Language, line.Text)),
                     selectedLanguages);
-                var key = (profile.Choice, profile.Endpoint, profile.Model, AiTutorPrompt.Version, capture);
+                var cacheText = request.AutomaticBlock is { } block ? $"auto:{block.Language}:{block.Key}" : capture;
+                var key = (profile.Choice, profile.Endpoint, profile.Model, AiTutorPrompt.Version, cacheText);
                 lock (_tutorLock)
                 {
                     if (!IsCurrentTutorRequest(request))
@@ -497,6 +594,7 @@ namespace Translumo.Processing
                     if (_tutorCache.TryGetValue(key, out var cached))
                     {
                         _chatTextMediator.SendTutorReply(cached.Markdown, cached.GetCachedFooter());
+                        CompleteTutorRequest(request);
                         return;
                     }
                 }
@@ -513,7 +611,7 @@ namespace Translumo.Processing
                     {
                         _tutorCache[key] = answer;
                         ShowTutorReply(request, answer.Markdown, answer.CostFooter);
-                        _tutorRequest = null;
+                        CompleteTutorRequest(request);
                     }
                 }
             }
@@ -524,12 +622,12 @@ namespace Translumo.Processing
             catch (AiTutorException ex)
             {
                 _logger.LogWarning("AI Tutor request failed: {Reason}", ex.Message);
-                FailTutorRequest(request, ex.Message);
+                FailTutorRequest(request, ex);
             }
             catch (Exception ex)
             {
                 _logger.LogWarning("AI Tutor capture failed: {ExceptionType}", ex.GetType().Name);
-                FailTutorRequest(request, "AI Tutor could not process the capture. Try again.");
+                FailTutorRequest(request, new AiTutorException("AI Tutor could not process the capture. Try again."));
             }
             finally
             {
@@ -589,7 +687,16 @@ namespace Translumo.Processing
             }
         }
 
-        private void FailTutorRequest(TutorRequest request, string message)
+        private void CompleteTutorRequest(TutorRequest request)
+        {
+            if (request.AutomaticBlock != null)
+            {
+                request.AutomaticBlock.Settled = true;
+            }
+            _tutorRequest = null;
+        }
+
+        private void FailTutorRequest(TutorRequest request, AiTutorException error)
         {
             lock (_tutorLock)
             {
@@ -600,12 +707,14 @@ namespace Translumo.Processing
 
                 if (request.ReplyStarted)
                 {
-                    ShowTutorReply(request, request.Markdown.ToString(), $"生成中断 · {message}");
+                    ShowTutorReply(request, request.Markdown.ToString(), $"生成中断 · {error.Message}");
                 }
                 else
                 {
-                    _chatTextMediator.SendText(message, TextTypes.Error);
+                    _chatTextMediator.SendText(error.Message, TextTypes.Error);
                 }
+                request.AutomaticSession?.Failed(request.AutomaticBlock, Environment.TickCount64,
+                    error.Retryable, error.BlocksProvider, error.RetryAfter);
                 _tutorRequest = null;
             }
         }
@@ -631,6 +740,8 @@ namespace Translumo.Processing
 
         private sealed class TutorRequest
         {
+            public AutomaticTutorSession AutomaticSession { get; init; }
+            public AutomaticTutorSession.Block AutomaticBlock { get; init; }
             public Guid Id { get; } = Guid.NewGuid();
             public CancellationTokenSource Cancellation { get; } = new();
             public StringBuilder Markdown { get; } = new();
@@ -781,10 +892,28 @@ namespace Translumo.Processing
 
         private void TranslationConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is nameof(TranslationConfiguration.UseAiTutorForOneShot) or
-                nameof(TranslationConfiguration.TutorModel))
+            if (e.PropertyName == nameof(TranslationConfiguration.UseAiTutorForContinuousCapture))
+            {
+                if (IsStarted)
+                {
+                    StopProcessing();
+                }
+                return;
+            }
+            if (e.PropertyName == nameof(TranslationConfiguration.AutomaticTutorTargetLanguages))
+            {
+                ResetAutomaticTutor();
+                return;
+            }
+            if (e.PropertyName == nameof(TranslationConfiguration.UseAiTutorForOneShot))
             {
                 CancelTutorRequest();
+                return;
+            }
+            if (e.PropertyName == nameof(TranslationConfiguration.TutorModel))
+            {
+                CancelTutorRequest();
+                ResetAutomaticTutor();
                 return;
             }
             if (e.PropertyName == nameof(TranslationConfiguration.OcrSourceLanguages))
@@ -792,6 +921,10 @@ namespace Translumo.Processing
                 CancelTutorRequest();
             }
             ConfigureOcr();
+            if (e.PropertyName == nameof(TranslationConfiguration.OcrSourceLanguages))
+            {
+                ResetAutomaticTutor();
+            }
         }
 
         private void TtsConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -812,6 +945,7 @@ namespace Translumo.Processing
         {
             CancelTutorRequest();
             ConfigureOcr();
+            ResetAutomaticTutor();
         }
 
         private void ConfigureOcr()

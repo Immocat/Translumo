@@ -30,6 +30,9 @@
     <system:String x:Key="Str.LangSettings.OcrSourceLanguages">Windows OCR 识别语言</system:String>
     <system:String x:Key="Str.LangSettings.AiTutorForOneShot">使用 AI 导师讲解单次截图</system:String>
     <system:String x:Key="Str.LangSettings.TutorModel">导师模型</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutor">连续截图使用 AI 导师</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutorTargets">自动导师的学习语言</system:String>
+    <system:String x:Key="Str.LangSettings.AutomaticTutorTargetHelp">请同时在上方的 Windows OCR 列表中启用这些语言。使用连续截图快捷键开始或停止。</system:String>
     <system:String x:Key="Str.LangSettings.TutorMiniMax">MiniMax M Plan（中国）</system:String>
     <system:String x:Key="Str.LangSettings.TutorDeepSeek">DeepSeek Flash（官方 API）</system:String>
     <system:String x:Key="Str.LangSettings.TranslationLang">目标语言（您想要看到的语言）</system:String>

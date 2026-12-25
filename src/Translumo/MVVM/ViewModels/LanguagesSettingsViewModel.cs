@@ -35,6 +35,7 @@ namespace Translumo.MVVM.ViewModels
 
         public IList<DisplayLanguage> AvailableLanguages { get; set; }
         public IReadOnlyList<OcrLanguageOption> OcrLanguageOptions { get; }
+        public IReadOnlyList<OcrLanguageOption> AutomaticTutorLanguageOptions { get; }
         public bool UseWindowsOcr => _ocrConfiguration.GetConfiguration<WindowsOCRConfiguration>()?.Enabled == true;
         public bool UseAiTutorForOneShot
         {
@@ -43,8 +44,20 @@ namespace Translumo.MVVM.ViewModels
             {
                 Model.UseAiTutorForOneShot = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ShowTutorModel));
             }
         }
+        public bool UseAiTutorForContinuousCapture
+        {
+            get => Model.UseAiTutorForContinuousCapture;
+            set
+            {
+                Model.UseAiTutorForContinuousCapture = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ShowTutorModel));
+            }
+        }
+        public bool ShowTutorModel => UseAiTutorForOneShot || UseAiTutorForContinuousCapture;
         public AiTutorModel TutorModel
         {
             get => Model.TutorModel;
@@ -204,6 +217,15 @@ namespace Translumo.MVVM.ViewModels
             {
                 option.PropertyChanged += OcrLanguageOnPropertyChanged;
             }
+            AutomaticTutorLanguageOptions = AvailableLanguages
+                .Where(language => WindowsTutorTextFilter.Supports(language.LanguageDescriptor.Language))
+                .Select(language => new OcrLanguageOption(language,
+                    Model.AutomaticTutorTargetLanguages.Contains(language.LanguageDescriptor.Language)))
+                .ToArray();
+            foreach (var option in AutomaticTutorLanguageOptions)
+            {
+                option.PropertyChanged += AutomaticTutorLanguageOnPropertyChanged;
+            }
             UpdateOcrLanguageOptions();
             _ocrConfiguration.PropertyChanged += OcrConfigurationOnPropertyChanged;
         }
@@ -241,6 +263,17 @@ namespace Translumo.MVVM.ViewModels
             foreach (var option in OcrLanguageOptions)
             {
                 option.CanToggle = !option.IsSelected || multipleSelected;
+            }
+        }
+
+        private void AutomaticTutorLanguageOnPropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(OcrLanguageOption.IsSelected))
+            {
+                Model.AutomaticTutorTargetLanguages = AutomaticTutorLanguageOptions
+                    .Where(option => option.IsSelected)
+                    .Select(option => option.Language.LanguageDescriptor.Language)
+                    .ToArray();
             }
         }
 
@@ -429,6 +462,10 @@ namespace Translumo.MVVM.ViewModels
         public void Dispose()
         {
             _ocrConfiguration.PropertyChanged -= OcrConfigurationOnPropertyChanged;
+            foreach (var option in AutomaticTutorLanguageOptions)
+            {
+                option.PropertyChanged -= AutomaticTutorLanguageOnPropertyChanged;
+            }
             LocalizationManager.ReleaseChangedValuesCallbacks(this);
         }
     }

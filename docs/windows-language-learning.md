@@ -2,7 +2,7 @@
 
 This fork extends Translumo into a Windows learning tool for Japanese, French, and Spanish. A learner selects a screen rectangle and triggers one capture with a hotkey or button. The app reads the rectangle locally and shows the original text, a translation, grammar notes, and vocabulary in a translucent panel. Exercise mode can provide an answer and explain it. Automatic mode follows changes in the selected region after it finds stable target-language text worth explaining.
 
-This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The [manual AI tutor](ai-tutor-handoff.md) now has provider selection, streaming, and a direct DeepSeek cost estimate. Automatic capture and relevance filtering are the next planned stage.
+This plan covers the Windows desktop app. Synchronization, browser extensions, and other platforms are outside its scope. The initial source walkthrough started at upstream commit `a5d90e8`. The [AI tutor](ai-tutor-handoff.md) has provider selection, streaming, a direct DeepSeek cost estimate, and opt-in automatic capture with local filtering.
 
 ## Implementation history
 
@@ -18,6 +18,7 @@ This plan covers the Windows desktop app. Synchronization, browser extensions, a
 | `9ac4c93` | Appended the recognized text to the chat panel immediately as a `## 原文` Markdown entry and appended the model reply after it, with no placeholder line. OCR lines are Markdown-escaped with hard line breaks. | Release built. Generated Markdown checked for escaping and line breaks. Interactive desktop pass of the new panel flow is pending. |
 | `070d254` | Added the direct DeepSeek Flash choice and the small RMB estimate based on mainland peak and off-peak rates. | The maintainer confirmed the cost line in Release. |
 | `ec6b6ca` | Streamed MiniMax and DeepSeek into separate replies across captures, kept partial replies labeled on interruption, and used final DeepSeek usage for the RMB footer. | Release built and the maintainer tested it. Both offline stream fixtures passed. Direct DeepSeek passed live, and the mainland MiniMax endpoint was unreachable from the test connection. |
+| Stage 4 | Added opt-in automatic tutoring with separate targets, local filtering, stability checks, and deduplication. | Local fixtures and the live direct DeepSeek check passed. The maintainer verified automatic mode with direct DeepSeek in Release. Live MiniMax verification is pending. |
 
 Google translation remains available. A diagnostic probe returned HTTP 429 on the primary endpoint and HTTP 200 on the fallback during testing. Google latency changes were deferred.
 
@@ -33,7 +34,7 @@ Hotkey or UI → region capture → OCR → ordinary translation or manual AI tu
 4. The [continuous loop][loop] displays the merged Windows OCR text and reuses successful translations through the [Windows translation cache][windows-cache]. The legacy [text cache][cache] handles OCR validity and deduplication for the older processing path.
 5. [TranslatorFactory][translators] builds the provider behind [ITranslator][translator-interface]. The [result path][result] publishes translation and original-plus-translation events and invokes TTS. The [UI mediator][mediator] exposes events to the desktop app, including the `## 原文` entry and Markdown tutor replies.
 6. [ChatWindowView][chat-view] already has a translucent, borderless WPF window with a `RichTextBox`. Its [code-behind][chat-code] handles topmost behavior. [App.xaml.cs][di] registers services and [ConfigurationStorage][config] handles settings loading and saving.
-7. The manual tutor path is [ExplainOnceAsync][explain-once] in [TranslationProcessingService][tutor-service]. [AiTutorPrompt][prompt] builds the system message and the capture JSON with `selectedLanguages`, and formats the 原文 entry. [AiTutorTokenBudget][budget] sizes the token limit for each capture. [AiTutorClient][tutor-client] reads the provider stream with a 30-second timeout. [WindowsOcrLanguageFilter][ocr-filter] holds the script rules and Latin clue patterns shared with the merger.
+7. Both tutor modes run through [TranslationProcessingService][tutor-service]. [AiTutorPrompt][prompt] builds the system message and capture JSON and formats 原文. [AiTutorTokenBudget][budget] sizes the output limit. [AiTutorClient][tutor-client] reads the provider stream with a 30-second timeout. [WindowsOcrLanguageFilter][ocr-filter] holds script and Latin clues shared with the merger and automatic tutor filter.
 
 ## Explanation contract
 
@@ -71,9 +72,9 @@ The final DeepSeek event supplies usage for the small RMB footer. A cache replay
 
 ## Stage 4 · Automatic mode and relevance filtering
 
-Reuse the existing continuous capture path. A selected rectangle can contain menus, subtitles, multiple languages, or unrelated content. Filter OCR output for useful text in the selected target language before sending a model request. Examples include ordinary subtitles, sentences, phrases, vocabulary, and exercises. Skip the request when no text qualifies. Decide how to identify languages, segment mixed content, and handle ambiguous results during this stage.
+Automatic tutor mode reuses the continuous Windows OCR path. It has its own opt-in switch and target language choices. It accepts nearby blocks with target-language evidence, skips common UI clutter and ambiguous isolated text, and sends no request when nothing qualifies. Manual capture remains useful for ambiguous material.
 
-Apply normalization and change detection to the filtered text. Start with a similarity threshold of 0.9 using normalized edit distance, and require the new text to be stable across two observations before requesting an explanation. Tune the interval against actual subtitle behavior. Handle empty text before computing similarity. Reuse completed results on cache hits. When a newer stable result arrives, cancel the previous request and reject its late updates. Back off for rate limits and timeouts, starting at one, two, and four seconds, capped at fifteen seconds.
+The automatic loop waits for two observations, tolerates small recognition changes in longer text, and reuses completed results for repeated blocks. Starts are spaced by at least one second and the loop keeps one automatic request in flight. A newer stable replacement cancels the old stream. Rate limits and timeouts back off with up to two retries. See the [automatic tutor handoff](ai-tutor-handoff.md#automatic-tutor-mode) for settings and testing.
 
 Check that subtitle changes update the panel and paused video produces no repeated requests. With a mixed capture, only the accepted target-language text should be submitted. An unrelated-only capture should make no request. Track first streamed text and total latency, with initial targets under three and eight seconds respectively under normal network conditions.
 
