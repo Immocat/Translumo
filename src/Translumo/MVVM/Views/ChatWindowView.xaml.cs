@@ -34,7 +34,7 @@ namespace Translumo.MVVM.Views
 
         private void ModelOnChatItemAdded(object sender, ChatItemAddedEventArgs e)
         {
-            AppendTextBlock(e.Text, e.TextType);
+            AppendTextBlock(e.Text, e.TextType, e.Footer);
         }
 
         private void RemoveFirstTextBlocks(int numberBlocks)
@@ -47,7 +47,7 @@ namespace Translumo.MVVM.Views
             }
         }
 
-        private void AppendTextBlock(string text, TextTypes textType)
+        private void AppendTextBlock(string text, TextTypes textType, string footer)
         {
             if (string.IsNullOrEmpty(text))
                 return;
@@ -57,7 +57,7 @@ namespace Translumo.MVVM.Views
             if (textType == TextTypes.TutorMarkdown)
             {
                 rtbChat.Document.Blocks.Add(MarkdownChatRenderer.Render(text, fontRunInstance,
-                    fontTextBlockInstance.LineHeight, fontTextBlockInstance.TextAlignment));
+                    fontTextBlockInstance.LineHeight, fontTextBlockInstance.TextAlignment, footer));
             }
             else
             {

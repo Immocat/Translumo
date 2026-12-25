@@ -19,6 +19,7 @@ using Translumo.MVVM.Models;
 using Translumo.OCR.Configuration;
 using Translumo.OCR.WindowsOCR;
 using Translumo.Translation;
+using Translumo.Translation.AiTutor;
 using Translumo.Translation.Configuration;
 using Translumo.TTS;
 using Translumo.Utils;
@@ -44,6 +45,16 @@ namespace Translumo.MVVM.ViewModels
                 OnPropertyChanged();
             }
         }
+        public AiTutorModel TutorModel
+        {
+            get => Model.TutorModel;
+            set
+            {
+                Model.TutorModel = value;
+                OnPropertyChanged();
+            }
+        }
+
         public IList<DisplayLanguage> AvailableTranslationLanguages { get; set; }
 
         public TranslationConfiguration Model { get; set; }

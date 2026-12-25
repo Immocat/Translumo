@@ -3,19 +3,49 @@ using System.IO;
 
 namespace Translumo.Translation.AiTutor
 {
-    public sealed record AiTutorProfile(Uri Endpoint, string Model, string KeyFile)
+    public sealed record AiTutorProfile(Uri Endpoint, string Model, string KeyFile,
+        AiTutorModel Choice = AiTutorModel.MiniMaxMPlan)
     {
-        public static AiTutorProfile Load()
-        {
-            var url = Environment.GetEnvironmentVariable("TRANSLUMO_TUTOR_BASE_URL")?.Trim();
-            var model = Environment.GetEnvironmentVariable("TRANSLUMO_TUTOR_MODEL")?.Trim();
-            var keyFile = Environment.GetEnvironmentVariable("TRANSLUMO_TUTOR_KEY_FILE")?.Trim();
+        private const string DeepSeekBaseUrl = "https://api.deepseek.com";
 
+        public static AiTutorProfile Load(AiTutorModel choice)
+        {
+            return choice switch
+            {
+                AiTutorModel.MiniMaxMPlan => LoadMiniMax(),
+                AiTutorModel.DeepSeekFlash => LoadDeepSeek(),
+                _ => throw new AiTutorException("Select a supported AI Tutor model in Settings.")
+            };
+        }
+
+        private static AiTutorProfile LoadMiniMax()
+        {
+            var url = ReadSetting("TRANSLUMO_TUTOR_BASE_URL");
+            var model = ReadSetting("TRANSLUMO_TUTOR_MODEL");
+            var keyFile = ReadSetting("TRANSLUMO_TUTOR_KEY_FILE");
             if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(keyFile) || string.IsNullOrWhiteSpace(url))
             {
-                throw new AiTutorException("AI Tutor needs an API base URL, model, and local key file. See the AI tutor handoff.");
+                throw new AiTutorException("MiniMax needs an API base URL, model, and local key file. See the AI tutor handoff.");
             }
 
+            return Create(url, model, keyFile, "TRANSLUMO_TUTOR_KEY_FILE", AiTutorModel.MiniMaxMPlan);
+        }
+
+        private static AiTutorProfile LoadDeepSeek()
+        {
+            const string keySetting = "TRANSLUMO_DEEPSEEK_KEY_FILE";
+            var keyFile = ReadSetting(keySetting);
+            if (string.IsNullOrWhiteSpace(keyFile))
+            {
+                throw new AiTutorException("DeepSeek Flash needs a DeepSeek API key. Set TRANSLUMO_DEEPSEEK_KEY_FILE and relaunch Translumo.");
+            }
+
+            return Create(DeepSeekBaseUrl, "deepseek-flash", keyFile, keySetting, AiTutorModel.DeepSeekFlash);
+        }
+
+        private static AiTutorProfile Create(string url, string model, string keyFile, string keySetting,
+            AiTutorModel choice)
+        {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var baseUri) ||
                 (baseUri.Scheme != Uri.UriSchemeHttps && !(baseUri.IsLoopback && baseUri.Scheme == Uri.UriSchemeHttp)) ||
                 !string.IsNullOrEmpty(baseUri.UserInfo) || !string.IsNullOrEmpty(baseUri.Query) ||
@@ -26,11 +56,13 @@ namespace Translumo.Translation.AiTutor
 
             if (!Path.IsPathFullyQualified(keyFile))
             {
-                throw new AiTutorException("TRANSLUMO_TUTOR_KEY_FILE must be an absolute path.");
+                throw new AiTutorException($"{keySetting} must be an absolute path.");
             }
 
-            return new AiTutorProfile(new Uri(url.TrimEnd('/') + "/chat/completions"), model, keyFile);
+            return new AiTutorProfile(new Uri(url.TrimEnd('/') + "/chat/completions"), model, keyFile, choice);
         }
+
+        private static string ReadSetting(string name) => Environment.GetEnvironmentVariable(name)?.Trim();
     }
 
     public sealed class AiTutorException(string message) : Exception(message);

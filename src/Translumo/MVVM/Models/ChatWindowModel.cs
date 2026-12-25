@@ -31,9 +31,9 @@ namespace Translumo.MVVM.Models
             this._chatItemsCount = 0;
         }
 
-        public void AddChatItem(string text, TextTypes textType)
+        public void AddChatItem(string text, TextTypes textType, string footer = null)
         {
-            ChatItemAdded?.Invoke(this, new ChatItemAddedEventArgs(text, textType));
+            ChatItemAdded?.Invoke(this, new ChatItemAddedEventArgs(text, textType, footer));
             _chatItemsCount++;
             if (CHAT_MAX_ITEMS < _chatItemsCount)
             {

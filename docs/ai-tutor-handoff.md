@@ -18,7 +18,7 @@ Set these environment variables in the PowerShell session used to launch Release
 
 | Variable | Value |
 | --- | --- |
-| `TRANSLUMO_TUTOR_BASE_URL` | The OpenAI-compatible base URL for the subscription, including its API prefix. The client appends `chat/completions`. |
+| `TRANSLUMO_TUTOR_BASE_URL` | The OpenAI-compatible base URL for the MiniMax subscription, including its API prefix. The client appends `chat/completions`. |
 | `TRANSLUMO_TUTOR_MODEL` | The model ID that the account is authorized to use. |
 | `TRANSLUMO_TUTOR_KEY_FILE` | Absolute path to a local UTF-8 file containing only the API key. Keep the file outside the Git checkout. |
 
@@ -31,6 +31,31 @@ The global and mainland MiniMax hosts use separate keys. A mainland M Plan key r
 The recommended tutor model is the third-party `DeepSeek-Flash` route (DeepSeek V4.1 Flash, checkpoint 1214). Use the exact model ID `DeepSeek-Flash`; `deepseek-flash-1214` is rejected with HTTP 400 `unknown model`. For latency the client sends `thinking: {"type": "disabled"}`, which is the fastest mode; `reasoning_effort: "none"` behaves the same. With thinking disabled the reply arrives directly in `content` as Markdown. Measured on the same three captures at 1500 output tokens, disabling thinking took about 1.7–3.0 s against 2.9–4.7 s with `reasoning_effort: "low"` (the provider default is `high`), and the replies kept the same sections and exercise answer. `MiniMax-M4` and `MiniMax-M3.1-Flash` do not support disabling thinking.
 
 The chat panel already shows the OCR preview, so the prompt does not ask the model to repeat 原文; replies start at 中文翻译. The Chat Completions API has no context-window parameter; context is fixed by the model and the request only carries the fixed system prompt plus one OCR capture (about 330 input tokens for a short phrase). The per-request size cap is `max_completion_tokens`, sized per capture from the OCR character count by `AiTutorTokenBudget`: `clamp(600 + 1.0 × characters, 800, 6000)`. With thinking disabled and prompt version 3, distinct Japanese captures used about `232 + 0.37 × characters` output tokens on average (24 chars → 161, 46 → 216, 54 → 213–288, 255 → 327–510, 506 → 434, 915 → 558–571, 1422 → 519–762), so the formula keeps at least about 1.65× headroom over the largest reply seen for a given size and about 3× for short phrases. Short phrases use the 800 floor, and large captures stop at 6000 tokens; a capture large enough to need more can also reach the 30-second timeout. Latin text packs more characters per token, so the same budget is conservative for it.
+
+### Direct DeepSeek
+
+With **Use AI Tutor for one-shot captures** enabled, use the **Tutor model** dropdown in **Settings → Languages**. **MiniMax M Plan (China)** is the default and uses the existing MiniMax environment variables. **DeepSeek Flash (direct API)** calls the official DeepSeek endpoint with the `deepseek-flash` model. It uses the same prompt, Markdown renderer, and per-capture budget, passing that budget as `max_tokens`. Switching models cancels the active tutor request. The cache key includes the model choice and the resolved endpoint and model. [DeepSeek chat completions reference](https://api-docs.deepseek.com/api/create-chat-completion/)
+
+Create an API key in the [DeepSeek console](https://platform.deepseek.com/api_keys) and save it as the only line in a local UTF-8 file outside the Git checkout. Set `TRANSLUMO_DEEPSEEK_KEY_FILE` to that file's absolute path before launching Translumo. Direct DeepSeek is billed by usage. HTTP 401 indicates an authentication problem and HTTP 402 indicates insufficient API balance. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/) · [DeepSeek error codes](https://api-docs.deepseek.com/quick_start/error_codes/)
+
+For live testing, select **DeepSeek Flash (direct API)** and capture a short synthetic example. Check that 原文 appears first and a Chinese Markdown reply follows. Switch back to MiniMax and capture the same text to check that the two models use separate replies. Repeat a successful capture without switching to check cache reuse.
+
+Release builds with the new selector. Mock checks passed for settings migration and persistence, switching between providers, separate bearer keys, each provider's token-limit field, and the DeepSeek HTTP 402 message. The production client called direct `deepseek-flash` successfully with a synthetic French sentence and received Chinese translation and grammar sections in 2.34 seconds. This timing covers the client request and response. The maintainer verified the direct DeepSeek RMB footer in the Release desktop app.
+
+#### RMB cost per reply
+
+Direct DeepSeek replies show a small estimated RMB cost below the Markdown. DeepSeek returns token usage. Apply the mainland price for cached input, uncached input, and output separately.
+
+| RMB per million tokens | Cached input | Uncached input | Output |
+| --- | ---: | ---: | ---: |
+| Off-peak | ¥0.02 | ¥1 | ¥4 |
+| Peak | ¥0.04 | ¥2 | ¥8 |
+
+The estimate uses the request's start time in Beijing. Peak is Monday to Friday, 09:00–12:00 and 14:00–18:00, excluding Chinese national statutory holidays. The built-in statutory dates cover 2026–2027. During potential peak hours in a year without a calendar, show the off-peak to peak range. Missing token counts display an unavailable estimate. [DeepSeek mainland pricing](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) · [Token usage fields](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/#response) · [2026 statutory dates](https://www.jinan.gov.cn/col/col118356/art/2026/art_5c0f206d9dc945faa30f68f8e811be7e.html) · [2027 holiday calendar](https://www.shanghai.gov.cn/nw17239/20261114/ae2a0b85227b4109ab777dfc3b8c6638.html)
+
+An app-cache replay shows ¥0 for the current capture because it sends no API request. MiniMax replies have no cost footer. The estimate reflects published rates. The account statement reflects the settled charge.
+
+Release built successfully. Checks covered Beijing time boundaries, statutory holidays, missing usage, MiniMax exclusion, and the smaller WPF footer. A live synthetic request returned usage and produced an off-peak estimate of ¥0.00087456. The maintainer confirmed the cost line appears on a direct DeepSeek reply in Release.
 
 ### Windows OCR language filtering
 
@@ -68,7 +93,7 @@ $output = (Resolve-Path '.\src\Translumo\bin\Release\net8.0-windows10.0.19041.0\
 Start-Process -FilePath (Join-Path $output 'Translumo.exe') -WorkingDirectory $output
 ```
 
-Open Settings with **Ctrl+Alt+G**, enable Windows OCR and the tutor checkbox, then select a visible sentence with **Ctrl+Alt+Space**. Open chat with **Alt+T**. Confirm that the OCR preview and formatted Chinese stub reply appear, and that the stub receives one request with two messages. Repeat the capture and check that the answer is displayed again without a new stub request. To check failure handling, change the stub's return value to `Results.StatusCode(401)` or `Results.StatusCode(429)` and restart it. Use a different capture to avoid reusing the successful cached response. For the empty-response case, return an empty `content` string. Stop the stub with **Ctrl+C** when done.
+Open Settings with **Ctrl+Alt+G**, enable Windows OCR and the tutor checkbox, and select **MiniMax M Plan (China)** so the app uses the configured stub endpoint. Select a visible sentence with **Ctrl+Alt+Space**. Open chat with **Alt+T**. Confirm that the OCR preview and formatted Chinese stub reply appear, and that the stub receives one request with two messages. Repeat the capture and check that the answer is displayed again without a new stub request. To check failure handling, change the stub's return value to `Results.StatusCode(401)` or `Results.StatusCode(429)` and restart it. Use a different capture to avoid reusing the successful cached response. For the empty-response case, return an empty `content` string. Stop the stub with **Ctrl+C** when done.
 
 ## Live provider verification
 

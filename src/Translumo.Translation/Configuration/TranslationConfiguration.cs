@@ -1,4 +1,5 @@
 ﻿using Translumo.Infrastructure.Language;
+using Translumo.Translation.AiTutor;
 using Translumo.Utils;
 
 namespace Translumo.Translation.Configuration
@@ -38,6 +39,12 @@ namespace Translumo.Translation.Configuration
         {
             get => _useAiTutorForOneShot;
             set => SetProperty(ref _useAiTutorForOneShot, value);
+        }
+
+        public AiTutorModel TutorModel
+        {
+            get => _tutorModel;
+            set => SetProperty(ref _tutorModel, value);
         }
 
         public Languages TranslateToLang
@@ -80,6 +87,7 @@ namespace Translumo.Translation.Configuration
         private Languages _translateFromLang;
         private Languages[] _ocrSourceLanguages;
         private bool _useAiTutorForOneShot;
+        private AiTutorModel _tutorModel = AiTutorModel.MiniMaxMPlan;
         private Languages _translateToLang;
         private Translators _translator;
         private string _deeplApiKey = string.Empty;

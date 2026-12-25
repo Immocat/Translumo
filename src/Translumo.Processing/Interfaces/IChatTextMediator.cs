@@ -12,6 +12,8 @@ namespace Translumo.Processing.Interfaces
 
         void SendOcrText(string text);
 
+        void SendTutorReply(string markdown, string footer);
+
         // New: send original + translated
         void SendText(string original, string translated);
     }

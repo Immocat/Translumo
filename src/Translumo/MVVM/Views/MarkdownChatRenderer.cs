@@ -13,7 +13,8 @@ namespace Translumo.MVVM.Views
     {
         private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().DisableHtml().Build();
 
-        public static Section Render(string markdown, Run style, double lineHeight, TextAlignment alignment)
+        public static Section Render(string markdown, Run style, double lineHeight, TextAlignment alignment,
+            string footer = null)
         {
             var section = new Section
             {
@@ -24,6 +25,15 @@ namespace Translumo.MVVM.Views
                 TextAlignment = alignment
             };
             AppendBlocks(Markdown.Parse(markdown, Pipeline), section.Blocks, style.FontSize);
+            if (!string.IsNullOrEmpty(footer))
+            {
+                section.Blocks.Add(new Paragraph(new Run(footer))
+                {
+                    FontSize = style.FontSize * 0.8,
+                    LineHeight = double.NaN,
+                    Margin = new Thickness(0, 4, 0, 2)
+                });
+            }
             return section;
         }
 

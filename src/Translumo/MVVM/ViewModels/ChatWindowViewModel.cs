@@ -66,7 +66,7 @@ namespace Translumo.MVVM.ViewModels
 
         private void ChatTextMediatorOnTextRaised(object sender, TranslatedEventArgs e)
         {
-            Model.AddChatItem(e.Text, e.TextType);
+            Model.AddChatItem(e.Text, e.TextType, e.Footer);
         }
 
         private void ChatTextMediatorOnClearTextsRaised(object sender, EventArgs e)

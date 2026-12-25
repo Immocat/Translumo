@@ -45,7 +45,7 @@ namespace Translumo.Processing
         private readonly object _obj = new object();
         private readonly object _ttsLock = new object();
         private readonly object _tutorLock = new object();
-        private readonly LimitedDictionary<(Uri Endpoint, string Model, string PromptVersion, string Capture), string>
+        private readonly LimitedDictionary<(AiTutorModel Choice, Uri Endpoint, string Model, string PromptVersion, string Capture), AiTutorAnswer>
             _tutorCache = new(20, null);
         private CancellationTokenSource _tutorRequest;
 
@@ -125,7 +125,8 @@ namespace Translumo.Processing
                 {
                     _tutorRequest?.Cancel();
                     var request = _tutorRequest = new CancellationTokenSource();
-                    _ = Task.Run(() => ExplainOnceAsync(captureArea, request));
+                    var choice = _translationConfiguration.TutorModel;
+                    _ = Task.Run(() => ExplainOnceAsync(captureArea, choice, request));
                 }
                 return;
             }
@@ -435,7 +436,7 @@ namespace Translumo.Processing
             return _onceTimeCapturer.CaptureScreen(captureArea);
         }
 
-        private async Task ExplainOnceAsync(RectangleF captureArea, CancellationTokenSource request)
+        private async Task ExplainOnceAsync(RectangleF captureArea, AiTutorModel choice, CancellationTokenSource request)
         {
             var token = request.Token;
             try
@@ -481,10 +482,10 @@ namespace Translumo.Processing
                     throw new AiTutorException("The capture is too large for AI Tutor. Select a smaller region.");
                 }
 
-                var profile = AiTutorProfile.Load();
+                var profile = AiTutorProfile.Load(choice);
                 var capture = AiTutorPrompt.CreateCaptureMessage(lines.Select(line => (line.Language, line.Text)),
                     selectedLanguages);
-                var key = (profile.Endpoint, profile.Model, AiTutorPrompt.Version, capture);
+                var key = (profile.Choice, profile.Endpoint, profile.Model, AiTutorPrompt.Version, capture);
                 lock (_tutorLock)
                 {
                     if (!IsCurrentTutorRequest(request))
@@ -493,7 +494,7 @@ namespace Translumo.Processing
                     }
                     if (_tutorCache.TryGetValue(key, out var cached))
                     {
-                        _chatTextMediator.SendText(cached, TextTypes.TutorMarkdown);
+                        _chatTextMediator.SendTutorReply(cached.Markdown, cached.GetCachedFooter());
                         return;
                     }
                 }
@@ -509,7 +510,7 @@ namespace Translumo.Processing
                     if (IsCurrentTutorRequest(request))
                     {
                         _tutorCache[key] = answer;
-                        _chatTextMediator.SendText(answer, TextTypes.TutorMarkdown);
+                        _chatTextMediator.SendTutorReply(answer.Markdown, answer.CostFooter);
                     }
                 }
             }
@@ -706,7 +707,8 @@ namespace Translumo.Processing
 
         private void TranslationConfigurationOnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(TranslationConfiguration.UseAiTutorForOneShot))
+            if (e.PropertyName is nameof(TranslationConfiguration.UseAiTutorForOneShot) or
+                nameof(TranslationConfiguration.TutorModel))
             {
                 CancelTutorRequest();
                 return;

@@ -7,11 +7,13 @@ namespace Translumo.Services
     {
         public string Text { get; set; }
         public TextTypes TextType { get; set; }
+        public string Footer { get; }
 
-        public TranslatedEventArgs(string text, TextTypes textType)
+        public TranslatedEventArgs(string text, TextTypes textType, string footer = null)
         {
             Text = text;
             TextType = textType;
+            Footer = footer;
         }
     }
 }

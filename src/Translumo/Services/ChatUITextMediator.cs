@@ -40,6 +40,11 @@ namespace Translumo.Services
             ClearTextsRaised?.RaiseOnUIThread(this);
         }
 
+        public void SendTutorReply(string markdown, string footer)
+        {
+            TextRaised?.RaiseOnUIThread(this, new TranslatedEventArgs(markdown, TextTypes.TutorMarkdown, footer));
+        }
+
         public void SendText(string original, string translated)
         {
             TextWithOriginalRaised?.RaiseOnUIThread(this, new TranslatedWithOriginalEventArgs(original, translated, TextTypes.Translation));

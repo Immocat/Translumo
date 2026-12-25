@@ -7,6 +7,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:translation="clr-namespace:Translumo.Translation;assembly=Translumo.Translation"
+    xmlns:tutor="clr-namespace:Translumo.Translation.AiTutor;assembly=Translumo.Translation"
     xmlns:tts="clr-namespace:Translumo.TTS;assembly=Translumo.TTS"
     d:DesignHeight="450"
     d:DesignWidth="800"
@@ -69,6 +70,28 @@
                     Margin="0,8,0,0"
                     Content="{DynamicResource Str.LangSettings.AiTutorForOneShot}"
                     IsChecked="{Binding UseAiTutorForOneShot, Mode=TwoWay}" />
+                <DockPanel
+                    Margin="0,8,0,0"
+                    Visibility="{Binding UseAiTutorForOneShot, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Label
+                        Padding="0,0,12,0"
+                        Content="{DynamicResource Str.LangSettings.TutorModel}"
+                        Target="{Binding ElementName=TutorModelSelector}" />
+                    <ComboBox
+                        x:Name="TutorModelSelector"
+                        MinWidth="220"
+                        HorizontalAlignment="Left"
+                        SelectedValue="{Binding TutorModel, Mode=TwoWay}"
+                        SelectedValuePath="Tag"
+                        Style="{StaticResource ComboBoxBase}">
+                        <ComboBoxItem
+                            Content="{DynamicResource Str.LangSettings.TutorMiniMax}"
+                            Tag="{x:Static tutor:AiTutorModel.MiniMaxMPlan}" />
+                        <ComboBoxItem
+                            Content="{DynamicResource Str.LangSettings.TutorDeepSeek}"
+                            Tag="{x:Static tutor:AiTutorModel.DeepSeekFlash}" />
+                    </ComboBox>
+                </DockPanel>
             </StackPanel>
             <StackPanel Orientation="Horizontal">
                 <StackPanel.Style>
