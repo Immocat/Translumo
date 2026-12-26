@@ -8,9 +8,13 @@ namespace Translumo.OCR.WindowsOCR
 {
     public static class WindowsTutorTextFilter
     {
-        private static readonly Regex Chrome = new(
-            @"^(?:(?:file|edit|view|help|settings|menu|search|home|back|next|play|pause|close|open|options|subtitles|accueil|fichier|édition|affichage|aide|paramètres|rechercher|suivant|quitter|archivo|editar|ver|ayuda|ajustes|configuración|buscar|siguiente|cerrar|設定|検索|再生|停止|閉じる|戻る|次へ|菜单|设置|播放|暂停|搜索|关闭)(?:\s*[›»…:]?)|https?://\S+|www\.\S+)$",
+        private static readonly Regex Noise = new(
+            @"^(?:(?:file|edit|view|help|settings|menu|search|home|back|next|play|pause|close|open|options|subtitles|watch later|share|subscribe|like(?:\s*(?:&|and)\s*subscribe)?|autoplay|full screen|fullscreen|theater mode|miniplayer|show more|show less|comments?|description|transcript|chapters?|live|new|hd|4k|1080p|720p|cc|subtitles?/cc|regarder plus tard|partager|s'abonner|abonnez-vous|sous-titres|plein écran|lecture automatique|ver más tarde|compartir|suscribirse|suscríbete|subtítulos|pantalla completa|reproducción automática|accueil|fichier|édition|affichage|aide|paramètres|rechercher|suivant|quitter|archivo|editar|ver|ayuda|ajustes|configuración|buscar|siguiente|cerrar|設定|検索|再生|停止|閉じる|戻る|次へ|後で見る|共有|チャンネル登録|字幕|全画面|自動再生|高評価|登録|菜单|设置|播放|暂停|搜索|关闭|稍后再看|分享|订阅|全屏|自动播放|点赞)(?:\s*[›»…:]?)|https?://\S+|www\.\S+)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        private static readonly Regex Timecode = new(@"^\d{1,2}:\d{2}(?::\d{2})?(?:\s*/\s*\d{1,2}:\d{2}(?::\d{2})?)?$", RegexOptions.Compiled);
+        private static readonly Regex AllCapsLabel = new(@"^[A-Z]{1,3}\d?$", RegexOptions.Compiled);
+        private static readonly Regex LessonLabel = new(@"^(?:(?:lesson|unit|chapter)\s*\d+|第?\d+[課课回集])$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
         private static readonly Regex ChineseClues = new(@"[们这说请么为对简语话还吗没过让该书觉]|(?:我們|你們|這個|請問|沒有|可以嗎)",
             RegexOptions.Compiled);
         private static readonly Regex Choice = new(@"^\s*[（(]?[A-Ha-h0-9１-９][）).．、:]\s*\S", RegexOptions.Compiled);
@@ -20,6 +24,12 @@ namespace Translumo.OCR.WindowsOCR
 
         public static WindowsOcrLine[][] SelectBlocks(IEnumerable<WindowsOcrLine> lines, IReadOnlySet<Languages> targets)
         {
+            return SelectBlocks(lines, targets, null);
+        }
+
+        public static WindowsOcrLine[][] SelectBlocks(IEnumerable<WindowsOcrLine> lines, IReadOnlySet<Languages> targets,
+            Action<string> onRejected)
+        {
             var blocks = new List<WindowsOcrLine[]>();
             var current = new List<WindowsOcrLine>();
             foreach (var line in lines.OrderBy(line => line.Bounds.Top).ThenBy(line => line.Bounds.Left))
@@ -27,12 +37,16 @@ namespace Translumo.OCR.WindowsOCR
                 var text = line.Text.Trim();
                 var nearby = current.Count > 0 && AreNeighbors(current[^1], line);
                 var isChoice = nearby && Choice.IsMatch(text);
-                if ((!isChoice && !text.Any(char.IsLetter)) || Chrome.IsMatch(text))
+                if ((!isChoice && !text.Any(char.IsLetter)) || Noise.IsMatch(text) || Timecode.IsMatch(text) ||
+                    AllCapsLabel.IsMatch(text) || LessonLabel.IsMatch(text))
                 {
+                    // A dropped noise or UI line breaks any block it sits inside.
+                    AddBlock();
+                    onRejected?.Invoke("noise");
                     continue;
                 }
 
-                var language = Identify(text, out var conflictingClues);
+                var language = Identify(text, line.Language, out var conflictingClues);
                 if (language == null && !conflictingClues && nearby &&
                     (isChoice || IsContinuation(current[^1], line)))
                 {
@@ -41,6 +55,7 @@ namespace Translumo.OCR.WindowsOCR
                 if (language == null || !targets.Contains(language.Value))
                 {
                     AddBlock();
+                    onRejected?.Invoke(language == null ? (conflictingClues ? "conflict" : "no-clue") : "not-target");
                     continue;
                 }
                 if (!nearby || current[^1].Language != language || current.Count == 8)
@@ -63,7 +78,7 @@ namespace Translumo.OCR.WindowsOCR
             }
         }
 
-        private static Languages? Identify(string text, out bool conflictingClues)
+        private static Languages? Identify(string text, Languages lineLanguage, out bool conflictingClues)
         {
             conflictingClues = false;
             if (WindowsOcrLanguageFilter.Kana.IsMatch(text)) return Languages.Japanese;
@@ -71,21 +86,54 @@ namespace Translumo.OCR.WindowsOCR
             if (WindowsOcrLanguageFilter.Cyrillic.IsMatch(text)) return Languages.Russian;
             if (WindowsOcrLanguageFilter.Han.IsMatch(text))
             {
-                return ChineseClues.IsMatch(text) ? Languages.Chinese : null;
+                if (ChineseClues.IsMatch(text)) return Languages.Chinese;
+                // Kanji-only text is plausible Japanese only when the Japanese recognizer produced it.
+                return lineLanguage == Languages.Japanese ? Languages.Japanese : null;
             }
 
-            // Shared words such as "bien" cannot establish French or Spanish by themselves.
-            var clues = WindowsOcrLanguageFilter.LatinLanguageClues
-                .SelectMany(pair => pair.Value.Matches(text).Select(match => (pair.Key, match.Value)))
-                .GroupBy(clue => clue.Value, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.Select(clue => clue.Key).Distinct().ToArray())
-                .Where(languages => languages.Length == 1)
-                .Select(languages => languages[0])
-                .Distinct()
-                .Take(2)
-                .ToArray();
-            conflictingClues = clues.Length > 1;
-            return clues.Length == 1 ? clues[0] : null;
+            // Score Latin languages by clue matches that are unique to one language; shared words cancel out.
+            var bestLanguage = (Languages?)null;
+            var bestScore = 0;
+            var secondScore = 0;
+            foreach (var pair in WindowsOcrLanguageFilter.LatinLanguageClues)
+            {
+                var score = 0;
+                foreach (Match match in pair.Value.Matches(text))
+                {
+                    var shared = WindowsOcrLanguageFilter.LatinLanguageClues.Any(other =>
+                        other.Key != pair.Key && other.Value.IsMatch(match.Value));
+                    if (!shared)
+                    {
+                        score++;
+                    }
+                }
+
+                if (score == 0)
+                {
+                    continue;
+                }
+                if (score > bestScore)
+                {
+                    secondScore = bestScore;
+                    bestScore = score;
+                    bestLanguage = pair.Key;
+                }
+                else if (score > secondScore)
+                {
+                    secondScore = score;
+                }
+            }
+
+            if (bestLanguage == null)
+            {
+                return null;
+            }
+            if (bestScore == secondScore)
+            {
+                conflictingClues = true;
+                return null;
+            }
+            return bestLanguage;
         }
 
         private static bool AreNeighbors(WindowsOcrLine previous, WindowsOcrLine next)

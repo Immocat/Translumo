@@ -50,6 +50,7 @@ namespace Translumo.Processing
             _tutorCache = new(20, null);
         private TutorRequest _tutorRequest;
         private AutomaticTutorSession _automaticTutor;
+        private string _lastAutomaticFrameSignature;
         private Task _automaticTutorWork;
         private const int TutorRenderIntervalMs = 80;
 
@@ -477,15 +478,33 @@ namespace Translumo.Processing
                 var session = _automaticTutor;
                 if (session == null || session.CaptureToken != token)
                 {
-                    session = _automaticTutor = new AutomaticTutorSession(token);
+                    session = _automaticTutor = new AutomaticTutorSession(token,
+                        message => _logger.LogDebug("Automatic tutor: {Event}", message));
+                    _lastAutomaticFrameSignature = null;
+                    _logger.LogDebug("Automatic tutor: session started");
                 }
                 var targets = windowsOcr.Recognizer.AvailableLanguages
                     .Intersect(_translationConfiguration.AutomaticTutorTargetLanguages)
                     .Where(WindowsTutorTextFilter.Supports)
                     .ToHashSet();
-                session.Observe(WindowsTutorTextFilter.SelectBlocks(lines, targets));
+                var rejected = new Dictionary<string, int>();
+                var blocks = WindowsTutorTextFilter.SelectBlocks(lines, targets,
+                    reason => rejected[reason] = rejected.GetValueOrDefault(reason) + 1);
+                var signature = string.Join("|", lines.Select(line => $"{line.Language}:{line.Text}"));
+                if (!string.Equals(signature, _lastAutomaticFrameSignature, StringComparison.Ordinal))
+                {
+                    _lastAutomaticFrameSignature = signature;
+                    _logger.LogDebug("Automatic tutor frame: lines={Lines} accepted=[{Accepted}] rejected=[{Rejected}]",
+                        lines.Length,
+                        string.Join(", ", blocks.Select(block =>
+                            $"{block[0].Language}:{block.Sum(line => line.Text.Length)}c/{block.Length}l")),
+                        string.Join(", ", rejected.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}")));
+                }
+                session.Observe(blocks);
                 if (_tutorRequest?.AutomaticBlock is { } active && session.WasReplaced(active))
                 {
+                    _logger.LogDebug("Automatic tutor: block superseded language={Language} chars={Chars}",
+                        active.Language, active.Key.Length);
                     CancelTutorRequest();
                 }
 
@@ -499,6 +518,8 @@ namespace Translumo.Processing
                 var accepted = block.Lines;
                 var choice = _translationConfiguration.TutorModel;
                 session.Started(now);
+                _logger.LogDebug("Automatic tutor: request start language={Language} chars={Chars} lines={Lines} observations={Observations}",
+                    block.Language, block.Key.Length, block.Lines.Length, block.Observations);
                 _automaticTutorWork = Task.Run(() => ExplainCaptureAsync(default, choice, request, accepted));
             }
         }
@@ -508,6 +529,7 @@ namespace Translumo.Processing
             lock (_tutorLock)
             {
                 _automaticTutor = null;
+                _lastAutomaticFrameSignature = null;
                 if (_tutorRequest?.AutomaticSession != null)
                 {
                     CancelTutorRequest();
@@ -585,6 +607,8 @@ namespace Translumo.Processing
                     selectedLanguages);
                 var cacheText = request.AutomaticBlock is { } block ? $"auto:{block.Language}:{block.Key}" : capture;
                 var key = (profile.Choice, profile.Endpoint, profile.Model, AiTutorPrompt.Version, cacheText);
+                var captureChars = (int)lines.Sum(line => (long)line.Text.Length);
+                var automatic = request.AutomaticBlock != null;
                 lock (_tutorLock)
                 {
                     if (!IsCurrentTutorRequest(request))
@@ -593,15 +617,20 @@ namespace Translumo.Processing
                     }
                     if (_tutorCache.TryGetValue(key, out var cached))
                     {
+                        _logger.LogDebug("AI Tutor cache hit: choice={Choice} model={Model} chars={Chars} auto={Auto}",
+                            profile.Choice, profile.Model, captureChars, automatic);
                         _chatTextMediator.SendTutorReply(cached.Markdown, cached.GetCachedFooter());
                         CompleteTutorRequest(request);
+                        request.AutomaticSession?.Completed(Environment.TickCount64, timer.ElapsedMilliseconds);
                         return;
                     }
                 }
 
-                var captureChars = (int)lines.Sum(line => (long)line.Text.Length);
+                var budget = AiTutorTokenBudget.ForCaptureChars(captureChars);
+                _logger.LogDebug("AI Tutor request start: choice={Choice} model={Model} chars={Chars} budget={Budget} auto={Auto}",
+                    profile.Choice, profile.Model, captureChars, budget, automatic);
                 timer.Restart();
-                var answer = await _tutorClient.StreamAsync(profile, capture, AiTutorTokenBudget.ForCaptureChars(captureChars),
+                var answer = await _tutorClient.StreamAsync(profile, capture, budget,
                     delta => PublishTutorDelta(request, delta, timer.ElapsedMilliseconds), token).ConfigureAwait(false);
                 _logger.LogInformation("AI Tutor capture and OCR took {OcrMs} ms. API first text took {FirstTextMs} ms and completed in {ApiMs} ms.",
                     ocrMs, request.FirstTextMs, timer.ElapsedMilliseconds);
@@ -612,12 +641,14 @@ namespace Translumo.Processing
                         _tutorCache[key] = answer;
                         ShowTutorReply(request, answer.Markdown, answer.CostFooter);
                         CompleteTutorRequest(request);
+                        request.AutomaticSession?.Completed(Environment.TickCount64, timer.ElapsedMilliseconds);
                     }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 // A newer capture or a settings change superseded this request.
+                _logger.LogDebug("AI Tutor request canceled");
             }
             catch (AiTutorException ex)
             {

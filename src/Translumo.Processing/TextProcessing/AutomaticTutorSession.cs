@@ -10,13 +10,15 @@ using Translumo.OCR.WindowsOCR;
 namespace Translumo.Processing.TextProcessing
 {
     // Owned by the processing service under its tutor lock.
-    internal sealed class AutomaticTutorSession(CancellationToken captureToken)
+    internal sealed class AutomaticTutorSession(CancellationToken captureToken, Action<string> log = null)
     {
         private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
         private static readonly Regex Digits = new(@"\d+", RegexOptions.Compiled);
         private List<Block> _blocks = [];
         private long _nextRequestAt;
         private bool _providerBlocked;
+        private long _cooldownMs = 1000;
+        private readonly Action<string> _log = log;
 
         internal CancellationToken CaptureToken { get; } = captureToken;
 
@@ -66,6 +68,14 @@ namespace Translumo.Processing.TextProcessing
 
         internal void Started(long now) => _nextRequestAt = now + 1000;
 
+        internal void Completed(long now, long elapsedMs)
+        {
+            // Pace the next automatic request relative to how long the previous reply took.
+            _cooldownMs = Math.Clamp(elapsedMs / 2, 500, 3000);
+            _nextRequestAt = Math.Max(_nextRequestAt, now + _cooldownMs);
+            _log?.Invoke($"request completed in {elapsedMs} ms; cooldown {_cooldownMs} ms");
+        }
+
         internal void Failed(Block block, long now, bool retryable, bool blocksProvider, TimeSpan? retryAfter)
         {
             _providerBlocked |= blocksProvider;
@@ -75,6 +85,7 @@ namespace Translumo.Processing.TextProcessing
                 var minimum = Math.Min(15_000, 1000 << Math.Min(block.Failures - 1, 3));
                 _nextRequestAt = Math.Max(_nextRequestAt, now + (long)Math.Max(minimum, retryAfter?.TotalMilliseconds ?? 0));
             }
+            _log?.Invoke($"block failed retryable={retryable} blocksProvider={blocksProvider} failures={block.Failures} settled={block.Settled} providerBlocked={_providerBlocked} nextRequestIn={Math.Max(0, _nextRequestAt - now)} ms");
         }
 
         private static string Normalize(WindowsOcrLine[] lines, Languages language)
@@ -87,8 +98,10 @@ namespace Translumo.Processing.TextProcessing
         {
             if (left == right) return true;
             var length = Math.Max(left.Length, right.Length);
-            const int maxEdits = 2;
-            if (Math.Min(left.Length, right.Length) < 20 || Math.Abs(left.Length - right.Length) > maxEdits ||
+            var shorter = Math.Min(left.Length, right.Length);
+            // Longer text tolerates two OCR edits; medium text tolerates one; short text must match exactly.
+            var maxEdits = shorter >= 20 ? 2 : shorter >= 12 ? 1 : 0;
+            if (maxEdits == 0 || Math.Abs(left.Length - right.Length) > maxEdits ||
                 !Digits.Matches(left).Select(match => match.Value).SequenceEqual(Digits.Matches(right).Select(match => match.Value)))
             {
                 return false;
