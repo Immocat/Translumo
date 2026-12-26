@@ -17,7 +17,7 @@
     BorderThickness="0"
     ResizeMode="CanResizeWithGrip"
     ShowInTaskbar="False"
-    Topmost="True"
+    Topmost="{Binding Model.Configuration.Topmost, Mode=OneWay}"
     SourceInitialized="Window_SourceInitialized"
     Visibility="{Binding ChatWindowIsVisible, Converter={StaticResource BooleanToVisibilityConverter}, Mode=TwoWay}"
     WindowStyle="None"

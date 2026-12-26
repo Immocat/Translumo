@@ -125,6 +125,13 @@
                         Style="{StaticResource PrimaryToggleButton}" />
                     <Label Content="{DynamicResource Str.AppearanceSettings.ExcludeFromCaptue}" Style="{StaticResource ControlCaptionLabel}" />
                 </StackPanel>
+                <StackPanel Margin="0,0,0,16" Orientation="Horizontal">
+                    <ToggleButton
+                        x:Name="TopmostToggle"
+                        IsChecked="{Binding Model.Topmost, Mode=TwoWay}"
+                        Style="{StaticResource PrimaryToggleButton}" />
+                    <Label Content="{DynamicResource Str.AppearanceSettings.Topmost}" Style="{StaticResource ControlCaptionLabel}" />
+                </StackPanel>
                 <Label Content="{DynamicResource Str.AppearanceSettings.WindowOpacity}" />
                 <Slider
                     Name="slicderFontOpacity"

@@ -23,8 +23,14 @@ namespace Translumo.MVVM.Views
 
         private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
 
+        private const double MinSavedWindowWidth = 200;
+        private const double MinSavedWindowHeight = 100;
+        private const double MinVisibleWindowWidth = 80;
+        private const double MinVisibleWindowHeight = 40;
+
         private Guid _tutorReplyId;
         private Section _tutorReplySection;
+        private bool _geometryRestored;
 
         public ChatWindowView()
         {
@@ -130,6 +136,56 @@ namespace Translumo.MVVM.Views
             viewModel.Model.Configuration.ExcludeFromCaptueChanged += Configuration_ExcludeFromCaptueChanged;
 
             ExcludeFromCapture(viewModel.Model.Configuration.ExcludeFromCaptue);
+            RestoreGeometry(viewModel.Model.Configuration);
+
+            Loaded += (_, _) => _geometryRestored = true;
+            SizeChanged += (_, _) => SaveGeometry();
+            LocationChanged += (_, _) => SaveGeometry();
+        }
+
+        private void RestoreGeometry(ChatWindowConfiguration config)
+        {
+            if (!double.IsNaN(config.WindowWidth) && !double.IsNaN(config.WindowHeight) &&
+                config.WindowWidth >= MinSavedWindowWidth && config.WindowHeight >= MinSavedWindowHeight &&
+                config.WindowWidth <= 10000 && config.WindowHeight <= 10000)
+            {
+                Width = config.WindowWidth;
+                Height = config.WindowHeight;
+            }
+
+            if (!double.IsNaN(config.WindowLeft) && !double.IsNaN(config.WindowTop) &&
+                IsOnScreen(config.WindowLeft, config.WindowTop, Width, Height))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = config.WindowLeft;
+                Top = config.WindowTop;
+            }
+        }
+
+        private static bool IsOnScreen(double left, double top, double width, double height)
+        {
+            var screenLeft = SystemParameters.VirtualScreenLeft;
+            var screenTop = SystemParameters.VirtualScreenTop;
+            var screenRight = screenLeft + SystemParameters.VirtualScreenWidth;
+            var screenBottom = screenTop + SystemParameters.VirtualScreenHeight;
+            var visibleWidth = Math.Min(left + width, screenRight) - Math.Max(left, screenLeft);
+            var visibleHeight = Math.Min(top + height, screenBottom) - Math.Max(top, screenTop);
+            return visibleWidth >= MinVisibleWindowWidth && visibleHeight >= MinVisibleWindowHeight;
+        }
+
+        private void SaveGeometry()
+        {
+            if (!_geometryRestored || WindowState != WindowState.Normal ||
+                DataContext is not ChatWindowViewModel viewModel)
+            {
+                return;
+            }
+
+            var config = viewModel.Model.Configuration;
+            config.WindowLeft = Left;
+            config.WindowTop = Top;
+            config.WindowWidth = Width;
+            config.WindowHeight = Height;
         }
 
         private void Configuration_ExcludeFromCaptueChanged(object sender, EventArgs e)

@@ -85,6 +85,51 @@ namespace Translumo.Configuration
             }
         }
 
+        public bool Topmost
+        {
+            get => _topmost;
+            set
+            {
+                SetProperty(ref _topmost, value);
+            }
+        }
+
+        public double WindowLeft
+        {
+            get => _windowLeft;
+            set
+            {
+                SetProperty(ref _windowLeft, value);
+            }
+        }
+
+        public double WindowTop
+        {
+            get => _windowTop;
+            set
+            {
+                SetProperty(ref _windowTop, value);
+            }
+        }
+
+        public double WindowWidth
+        {
+            get => _windowWidth;
+            set
+            {
+                SetProperty(ref _windowWidth, value);
+            }
+        }
+
+        public double WindowHeight
+        {
+            get => _windowHeight;
+            set
+            {
+                SetProperty(ref _windowHeight, value);
+            }
+        }
+
         [MapInternal]
         public TextProcessingConfiguration TextProcessing
         {
@@ -104,7 +149,8 @@ namespace Translumo.Configuration
             FontBold = true,
             ExcludeFromCaptue = true,
             LineSpacing = 14,
-            TextAlignment = TextAlignment.Left
+            TextAlignment = TextAlignment.Left,
+            Topmost = true
         };
 
         private Color _backgroundColor = Color.FromRgb(0, 0, 0);
@@ -116,5 +162,10 @@ namespace Translumo.Configuration
         private int _lineSpacing = 14;
         private TextProcessingConfiguration _textProcessing = TextProcessingConfiguration.Default;
         private TextAlignment _textAlignment;
+        private bool _topmost = true;
+        private double _windowLeft = double.NaN;
+        private double _windowTop = double.NaN;
+        private double _windowWidth = double.NaN;
+        private double _windowHeight = double.NaN;
     }
 }
