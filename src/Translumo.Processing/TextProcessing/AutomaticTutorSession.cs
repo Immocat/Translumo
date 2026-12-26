@@ -94,7 +94,7 @@ namespace Translumo.Processing.TextProcessing
             return Spaces.Replace(text, language is Languages.Japanese or Languages.Chinese ? "" : " ").Trim();
         }
 
-        private static bool Similar(string left, string right)
+        internal static bool Similar(string left, string right)
         {
             if (left == right) return true;
             var length = Math.Max(left.Length, right.Length);

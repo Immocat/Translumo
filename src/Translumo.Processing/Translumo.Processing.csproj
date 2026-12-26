@@ -11,4 +11,8 @@
     <ProjectReference Include="..\Translumo.TTS\Translumo.TTS.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Translumo.Learning.Tests" />
+  </ItemGroup>
+
 </Project>

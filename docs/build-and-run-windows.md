@@ -31,6 +31,14 @@ $output = (Resolve-Path ".\src\Translumo\bin\$configuration\net8.0-windows10.0.1
 Start-Process -FilePath (Join-Path $output 'Translumo.exe') -WorkingDirectory $output
 ```
 
+## Run the tests
+
+Run the xUnit tests for automatic tutoring, filtering, and pacing from the clone root:
+
+```powershell
+dotnet test .\tests\Translumo.Learning.Tests\Translumo.Learning.Tests.csproj -c Release
+```
+
 ## Recover from an OCR archive extraction loop
 
 If the prebuild keeps printing `Zip missing or corrupted` after a successful download, stop it with **Ctrl+C**. If `ext_components` already contains `python`, `models\easyocr`, and `models\prediction`, reuse them and skip the download and extraction below.

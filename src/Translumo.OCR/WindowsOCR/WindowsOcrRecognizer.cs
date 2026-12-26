@@ -42,6 +42,7 @@ namespace Translumo.OCR.WindowsOCR
             var decoder = BitmapDecoder.CreateAsync(stream).AsTask(cancellationToken).GetAwaiter().GetResult();
             using var bitmap = decoder.GetSoftwareBitmapAsync().AsTask(cancellationToken).GetAwaiter().GetResult();
             var candidates = new List<WindowsOcrLine>();
+            var japaneseOnly = _recognizers.Length == 1 && _recognizers[0].Language == Languages.Japanese;
 
             foreach (var (language, engine, removeSpaces) in _recognizers)
             {
@@ -52,7 +53,7 @@ namespace Translumo.OCR.WindowsOCR
                     // Windows OCR separates CJK glyphs with spaces; the legacy recognizer stripped them too.
                     var text = removeSpaces ? line.Text.Replace(" ", string.Empty) : line.Text;
                     if (line.Words.Count == 0 || string.IsNullOrWhiteSpace(text) ||
-                        !WindowsOcrLanguageFilter.IsPlausible(language, text))
+                        !WindowsOcrLanguageFilter.AcceptRecognizedLine(japaneseOnly, language, text))
                     {
                         continue;
                     }
